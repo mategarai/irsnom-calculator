@@ -1,0 +1,1885 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>nanoIR beam calculator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  IR s-SNOM beam delivery calculator — one self-contained file, works offline.
+  Open it in any modern browser (Chrome, Edge, Firefox). No installation.
+
+  HOW TO EDIT
+  1. SETTINGS block (first <script> below): your default numbers and the beam-path layout.
+  2. PHYSICS block (second <script>): every formula, one short commented function each.
+  3. APP block (third <script>): the panels, sliders and plots. Each panel is one
+     panel({...}) call: its controls, and a render() function that uses the physics.
+  Save the file and reload the page (F5) to see changes.
+  Typing in a number box: the value is applied when you press Enter or click away (the box is yellow until then).
+-->
+<style>
+  :root { --blue:#3373d9; --orange:#e68019; --line:#d8dbe0; --ink:#1f2328; --muted:#5f6670; --bg:#f6f7f9; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 14px/1.45 "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; color:var(--ink); background:var(--bg); }
+  #side { position:fixed; top:0; left:0; bottom:0; width:210px; background:#fff; border-right:1px solid var(--line); overflow-y:auto; padding:14px 10px; }
+  #side h1 { font-size:15px; margin:0 6px 12px; line-height:1.3; }
+  #side .grp { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:14px 6px 4px; }
+  #side button { display:block; width:100%; text-align:left; border:0; background:none; padding:6px 8px; border-radius:6px; font:inherit; color:var(--ink); cursor:pointer; }
+  #side button:hover { background:#eef1f5; }
+  #side button.on { background:#e3ecfb; color:#1d4fa3; font-weight:600; }
+  #main { margin-left:210px; padding:18px 24px 40px; }
+  .panel { display:none; }
+  .panel.on { display:block; }
+  h2 { font-size:19px; margin:0 0 6px; }
+  p.intro { margin:4px 0; color:var(--muted); max-width:900px; }
+  .body { display:flex; gap:22px; align-items:flex-start; margin-top:14px; flex-wrap:wrap; }
+  .controls { width:320px; flex:none; background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .ctl { margin:8px 0; }
+  .ctl label { display:block; font-size:12.5px; color:var(--muted); margin-bottom:2px; }
+  .sl { display:flex; gap:8px; align-items:center; }
+  .sl input[type=range] { flex:1; min-width:0; }
+  .sl input[type=number] { width:86px; font:inherit; padding:2px 4px; border:1px solid var(--line); border-radius:5px; }
+  .sl input.editing { background:#fff6d6; border-color:#e0b84a; }   /* typed but not applied yet: press Enter */
+  .seg { display:flex; gap:4px; flex-wrap:wrap; }
+  .seg button { border:1px solid var(--line); background:#fff; border-radius:5px; padding:3px 10px; font:inherit; cursor:pointer; }
+  .seg button.on { background:var(--blue); border-color:var(--blue); color:#fff; }
+  .chk { display:flex !important; gap:6px; align-items:center; color:var(--ink) !important; font-size:13px !important; }
+  button.act, button.reset { margin-top:6px; border:1px solid var(--line); background:#fff; border-radius:6px; padding:5px 10px; font:inherit; cursor:pointer; }
+  button.act { border-color:var(--blue); color:var(--blue); }
+  button.reset { color:var(--muted); font-size:12px; }
+  hr { border:0; border-top:1px solid var(--line); margin:12px 0; }
+  .outputs { flex:1; min-width:300px; display:flex; flex-wrap:wrap; gap:14px; align-items:flex-start; }
+  .outputs canvas { background:#fff; border:1px solid var(--line); border-radius:8px; }
+  .brk { flex-basis:100%; height:0; }
+  .readout { background:#fff; border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
+  table.ro { border-collapse:collapse; }
+  table.ro td { padding:4px 10px 4px 0; border-bottom:1px solid #eef0f3; vertical-align:top; }
+  table.ro td:first-child { color:var(--muted); }
+  table.ro tr:last-child td { border-bottom:0; }
+  table.ro tr.hi td:last-child { font-weight:700; }
+  table.ro tr.head td { color:var(--ink); font-weight:700; }
+  table.grid { border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  table.grid th { text-align:left; font-weight:600; padding:4px 12px 4px 0; border-bottom:1px solid var(--line); }
+  table.grid td { padding:3px 12px 3px 0; border-bottom:1px solid #eef0f3; }
+  .bad { color:#c62828; font-weight:600; }
+  .note { font-size:12px; color:var(--muted); margin-top:6px; max-width:520px; }
+  .err { color:#c62828; font-size:13px; flex-basis:100%; }
+  .formulas li { margin:6px 0; max-width:900px; }
+  table.grid input, table.ro input, table.grid select { font:inherit; padding:2px 4px; border:1px solid var(--line); border-radius:5px; }
+  input.editing { background:#fff6d6 !important; border-color:#e0b84a !important; }
+  .drop { border:2px dashed #b7c3d6; border-radius:8px; padding:14px 10px; text-align:center; color:var(--muted); cursor:pointer; background:#fafbfd; }
+  .drop.over { border-color:var(--blue); background:#eef4ff; color:var(--blue); }
+  .drop b { color:var(--ink); }
+</style>
+</head>
+<body>
+<nav id="side"><h1>nanoIR beam calculator</h1><div id="navlist"></div></nav>
+<main id="main"></main>
+
+<!-- ============================================================================
+     SETTINGS — edit these, save, reload the page.
+     ============================================================================ -->
+<script id="settings">
+const DEFAULTS = {
+  // source: OPO + DFG
+  nu0: 1600,          // wavenumber, cm^-1
+  dLaser: 7.7,        // laser 1/e^2 diameter before the telescope, mm
+  pDFG: 12,           // DFG average power, mW
+  fRep: 75.6,           // repetition rate, MHz
+  tauFs: 150,         // pulse duration (FWHM), fs
+  lamPump: 1032,      // OPO pump wavelength, nm
+  pPump: 6000,        // OPO pump average power, mW
+  sigMin: 1700,       // OPO signal tuning range, nm
+  sigMax: 2000,
+  winCut: 1000,       // DFG output window stops transmitting below this, cm^-1
+
+  // optics
+  f1: 100,            // focal length of the first telescope mirror (SM1), mm
+  f2: 150,            // focal length of the second telescope mirror (SM2), mm
+  theta1Deg: 5,       // angle of incidence on SM1, degrees
+  dFlat: 25.4,        // diameter of the 45-degree flat before the OAP, mm
+  dOAP: 25.4,         // OAP diameter, mm
+  caFrac: 0.90,       // clear aperture as a fraction of the diameter
+  rfl: 25.4,          // OAP reflected focal length, mm
+  rMirror: 0.985,     // reflectance of one gold mirror
+  nMirrors: 6,        // number of mirrors between laser and tip
+
+  // simulated OAP scan
+  scanUm: 15,         // scan size, um
+  scanPts: 30,        // points per line
+  scanOblique: true, // true: show maps in your instrument's OAP X/Y axes by default
+  scanXdeg: 10,       // angle from the beam leaving the OAP to the OAP's +X travel, seen from above (deg; estimate)
+  beamDownDeg: 25,    // beam angle below horizontal where it reaches the tip (deg; estimate)
+};
+
+// Your beam path (used by "Full beam path"). Each optic:
+//   [name, distance from the previous optic (mm), diameter (mm), angle of incidence (deg), tilt plane "H" or "V"]
+const LAYOUT = {
+  before: [ ["M1", 155, 25.4, 45, "H"], ["M2", 155, 25.4, 45, "H"] ],   // DFG out -> M1 -> M2
+  m2ToSM1: 325,       // M2 -> SM1, mm
+  sm1ToSM2: 247,      // SM1 -> SM2 spacing, mm
+  side: 48,           // SM2 centre sideways from the M2 -> SM1 beam, mm
+  rise: 38,           // M3 centre height above SM1, mm (M3 sits above SM1, sends the beam back level)
+  after: [ ["M4", 281, 25.4, 45, "H"], ["M5", 179, 25.4, 45, "H"], ["M6", 750, 25.4, 45, "H"],
+           ["BS1", 110, 50.8, 45, "H"], ["M9", 83, 50.8, 45, "H"] ],   // the last entry's angle has a slider
+  lastToOAP: 112,     // last flat -> OAP1, mm
+};
+</script>
+
+<!-- ============================================================================
+     PHYSICS — pure functions. Lengths in mm unless a name says otherwise.
+     ============================================================================ -->
+<script id="physics">
+const PI = Math.PI, DEG = Math.PI / 180;
+const C_LIGHT = 2.99792458e8, H_PLANCK = 6.62607015e-34, EPS0 = 8.8541878128e-12;   // SI
+
+/** wavelength in mm from wavenumber in cm^-1 */
+function lam(nu) { return 1e4 / nu / 1000; }
+function sec(x) { return 1 / Math.cos(x); }
+
+/** error function (Abramowitz & Stegun 7.1.26, |error| < 1.5e-7) */
+function erf(x) {
+  const s = x < 0 ? -1 : 1; x = Math.abs(x);
+  const t = 1 / (1 + 0.3275911 * x);
+  const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+  return s * y;
+}
+
+/** Simpson-rule integral of f from a to b */
+function integrate(f, a, b, n) {
+  n = n || 400; if (n % 2) n++;
+  const h = (b - a) / n; let s = f(a) + f(b);
+  for (let i = 1; i < n; i++) s += f(a + i * h) * (i % 2 ? 4 : 2);
+  return s * h / 3;
+}
+
+// ---------- clipping -------------------------------------------------------------
+/** power fraction of a Gaussian (1/e^2 radius w) through a centred round hole of diameter dAp */
+function tCircle(dAp, w) { return 1 - Math.exp(-dAp * dAp / (2 * w * w)); }
+
+/** half-height at x of an ellipse (semi-axes a along x, b along y) cut by a circle of radius rho */
+function yEdge(x, a, b, rho) {
+  return Math.min(b * Math.sqrt(Math.max(1 - x * x / (a * a), 0)), Math.sqrt(Math.max(rho * rho - x * x, 0)));
+}
+/** power fraction of a round Gaussian through that aperture */
+function tAperture(w, a, b, rho) {
+  const m = Math.min(a, rho);
+  return Math.sqrt(2 / PI) / w * integrate(x => Math.exp(-2 * x * x / (w * w)) * erf(Math.SQRT2 * yEdge(x, a, b, rho) / w), -m, m, 400);
+}
+/** on-axis field at the focus for a fixed input power (arbitrary units): integral of the clipped pupil field */
+function focalField(w, a, b, rho) {
+  const m = Math.min(a, rho);
+  return Math.SQRT2 * integrate(x => Math.exp(-x * x / (w * w)) * erf(yEdge(x, a, b, rho) / w), -m, m, 400);
+}
+/** elliptical Gaussian (1/e^2 radii wx along a, wy along b) through a centred ellipse with semi-axes a, b */
+function tEllipse(wx, wy, a, b) {
+  return Math.sqrt(2 / PI) / wx * integrate(x => Math.exp(-2 * x * x / (wx * wx)) * erf(Math.SQRT2 * b * Math.sqrt(Math.max(1 - x * x / (a * a), 0)) / wy), -a, a, 400);
+}
+/** transmission (%) and relative peak intensity at the tip (% of best) versus beam diameter (cached) */
+const _clipCache = {};
+function clipCurves(a, b, rho) {
+  const key = [a, b, rho].map(x => x.toFixed(4)).join(",");
+  if (_clipCache[key]) return _clipCache[key];
+  const m = Math.min(b, rho), ds = [], tt = [], ff = [];
+  for (let d = 1; d <= 2.8 * m; d += m / 20) {
+    ds.push(d); tt.push(100 * tAperture(d / 2, a, b, rho)); ff.push(Math.pow(focalField(d / 2, a, b, rho), 2));
+  }
+  const fmax = Math.max.apply(null, ff);
+  return (_clipCache[key] = { ds: ds, tt: tt, ff: ff.map(x => 100 * x / fmax) });
+}
+
+// ---------- astigmatism-compensated telescope ------------------------------------
+// A spherical mirror at angle t focuses at f cos t in its tilt plane and f / cos t in the other plane.
+/** mirror spacing for vertical collimation minus spacing for horizontal collimation (mm) */
+function astig(fa, fb, t1, t2, crossed) {
+  const g1 = fa * (sec(t1) - Math.cos(t1)), g2 = fb * (sec(t2) - Math.cos(t2));
+  return crossed ? g1 - g2 : g1 + g2;
+}
+/** SM2 angle of incidence that cancels SM1's astigmatism when the tilt planes are crossed (exact) */
+function theta2Ideal(fa, fb, t1) {
+  const g = fa / fb * (sec(t1) - Math.cos(t1));
+  return Math.acos((Math.sqrt(g * g + 4) - g) / 2);
+}
+/** peak intensity at the final focus relative to a perfect beam, for residual astigmatism dd (mm of spacing) */
+function strehlAstig(dd, wOut, fb, lamMM) { const zR = PI * wOut * wOut / lamMM; return 1 / (1 + Math.pow(zR * dd / (2 * fb * fb), 2)); }
+/** aspect ratio of the line foci you see when scanning the telescope spacing */
+function aspectAstig(dd, wOut, fb, lamMM) { const zR = PI * wOut * wOut / lamMM; return Math.sqrt(1 + Math.pow(zR * dd / (fb * fb), 2)); }
+
+// ---------- Gaussian beams (complex beam parameter q) ---------------------------
+function cx(re, im) { return { re: re, im: im || 0 }; }
+function cadd(a, b) { return cx(a.re + b.re, a.im + b.im); }
+function csub(a, b) { return cx(a.re - b.re, a.im - b.im); }
+function cinv(a) { const d = a.re * a.re + a.im * a.im; return cx(a.re / d, -a.im / d); }
+/** q from wavefront curvature 1/R (1/mm, + = diverging) and 1/e^2 radius w:  1/q = 1/R - i lambda/(pi w^2) */
+function qFrom(invR, w, lamMM) { return cinv(cx(invR, -lamMM / (PI * w * w))); }
+/** 1/e^2 radius from q */
+function wOfQ(q, lamMM) { return Math.sqrt(-lamMM / (PI * cinv(q).im)); }
+function qProp(q, d) { return cadd(q, cx(d)); }                                       // free space
+function qLens(q, f) { return isFinite(f) ? cinv(csub(cinv(q), cx(1 / f))) : q; }   // thin lens / curved mirror
+/** beam leaving the telescope; dd = spacing error in mm (+ = mirrors too far apart = converging) */
+function qOut(w0, dd, fb, lamMM) { return qFrom(-dd / (fb * fb), w0, lamMM); }
+function wProp(z, w0, dd, fb, lamMM) { return wOfQ(qProp(qOut(w0, dd, fb, lamMM), z), lamMM); }
+
+// ---------- polarization ------------------------------------------------------------
+function dot3(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function cross3(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function norm3(a) { const n = Math.hypot(a[0], a[1], a[2]); return n > 0 ? [a[0] / n, a[1] / n, a[2] / n] : [0, 0, 0]; }
+/** a flat takes a beam rising at elev, levels it and turns it by turn; input polarization psi from vertical.
+    Returns the angle of incidence and the output polarization angle from the local vertical (radians). */
+function polOut(elev, turn, psi) {
+  const kin = [Math.cos(elev), 0, Math.sin(elev)], kout = [Math.cos(turn), Math.sin(turn), 0];
+  const n = norm3([kout[0] - kin[0], kout[1] - kin[1], kout[2] - kin[2]]);
+  const vIn = [-Math.sin(elev), 0, Math.cos(elev)], hIn = cross3(kin, vIn);
+  const e = [0, 1, 2].map(i => Math.cos(psi) * vIn[i] + Math.sin(psi) * hIn[i]);
+  const en = dot3(e, n), eOut = [0, 1, 2].map(i => -e[i] + 2 * en * n[i]);   // perfect mirror
+  const v = norm3([-kout[2] * kout[0], -kout[2] * kout[1], 1 - kout[2] * kout[2]]), h = cross3(kout, v);
+  return { aoi: Math.acos(-dot3(kin, kout)) / 2, angle: Math.atan2(dot3(eOut, h), dot3(eOut, v)) };
+}
+/** wrap an angle in degrees into [-90, 90) */
+function wrap90(deg) { return (((deg + 90) % 180) + 180) % 180 - 90; }
+
+// ---------- pulses ------------------------------------------------------------------
+const ACH = Math.acosh(Math.SQRT2);   // 0.8814 (sech^2 constants)
+/** peak power = peakFactor * energy / FWHM */
+function peakFactor(shape) { return shape === "Gaussian" ? 2 * Math.sqrt(Math.LN2 / PI) : ACH; }
+/** transform limit: bandwidth (Hz, FWHM) x duration (s, FWHM) */
+function tbp(shape) { return shape === "Gaussian" ? 2 * Math.LN2 / PI : Math.pow(2 * ACH / PI, 2); }
+/** field envelope for intensity FWHM tau */
+function fieldEnv(shape, t, tau) { return shape === "Gaussian" ? Math.exp(-2 * Math.LN2 * t * t / (tau * tau)) : 1 / Math.cosh(2 * ACH * t / tau); }
+/** spectral intensity versus detuning/FWHM */
+function specShape(shape, x) { return shape === "Gaussian" ? Math.exp(-4 * Math.LN2 * x * x) : Math.pow(1 / Math.cosh(2 * ACH * x), 2); }
+
+// ---------- OPO + DFG: the DFG mixes signal and idler, nu_DFG = nu_s - nu_i = 2 nu_s - nu_p ---
+function nuOf(lnm) { return 1e7 / lnm; }                              // cm^-1 from nm
+function dfgNu(lp, ls) { return 2 * nuOf(ls) - nuOf(lp); }
+function signalFor(lp, nut) { return 1e7 / ((nuOf(lp) + nut) / 2); }   // signal wavelength (nm) for a target DFG wavenumber
+
+// ---------- dispersion: Sellmeier fits, wavelength in um, n^2 - 1 = sum B l^2 / (l^2 - C^2) ---
+const SELLMEIER = {
+  CaF2: [[0.5675888, 0.4710914, 3.8484723], [0.050263605, 0.1003909, 34.649040]],          // Malitson
+  BaF2: [[0.643356, 0.506762, 3.8261], [0.057789, 0.10968, 46.3864]],                        // Malitson
+  ZnSe: [[4.45813734, 0.467216334, 2.89566290], [0.200859853, 0.391371166, 47.1362108]],    // Connolly et al.
+};
+function nMat(mat, l) {
+  const B = SELLMEIER[mat][0], C = SELLMEIER[mat][1]; let s = 1;
+  for (let i = 0; i < B.length; i++) s += B[i] * l * l / (l * l - C[i] * C[i]);
+  return Math.sqrt(s);
+}
+function groupIndex(mat, l) { const h = 1e-4; return nMat(mat, l) - l * (nMat(mat, l + h) - nMat(mat, l - h)) / (2 * h); }
+/** group-velocity dispersion in fs^2/mm:  lambda^3/(2 pi c^2) d^2n/dlambda^2 */
+function gvd(mat, l) { const h = 1e-3; return 1770.7 * l * l * l * (nMat(mat, l + h) - 2 * nMat(mat, l) + nMat(mat, l - h)) / (h * h); }
+/** transform-limited Gaussian pulse after a group-delay dispersion gdd (fs^2) */
+function broadened(tau, gdd) { return tau * Math.sqrt(1 + Math.pow(4 * Math.LN2 * gdd / (tau * tau), 2)); }
+
+// ---------- Michelson interferogram (slow detector, 50/50 beamsplitter) --------------
+/** signal/DC = 1 + Re[ sum S(nu) exp(i(2 pi nu x + phi(nu))) / sum S ];  x = optical path difference */
+function interferogram(o) {
+  const dnu = tbp(o.shape) / (o.tau * 1e-15) / (100 * C_LIGHT);
+  const xMaxCm = o.xMax * 1e-4, w0c = 2 * PI * 100 * C_LIGHT * 1e-15;   // rad/fs per cm^-1
+  const step = Math.min(dnu / 40, o.gam / 4, 1 / (3 * xMaxCm));
+  const nus = [], ws = [], ph = [];
+  for (let v = o.nu - 4 * dnu; v <= o.nu + 4 * dnu; v += step) {
+    let s = specShape(o.shape, (v - o.nu) / dnu) * (1 - o.depth * Math.pow(o.gam / 2, 2) / (Math.pow(v - o.nuL, 2) + Math.pow(o.gam / 2, 2)));
+    if (o.useCut && v < o.cut) s = 0;
+    nus.push(v); ws.push(s); ph.push(0.5 * o.gdd * Math.pow(w0c * (v - o.nu), 2));
+  }
+  let tot = 0; ws.forEach(s => tot += s);
+  if (tot <= 0) return null;
+  const nuMax = o.nu + 3 * dnu, dx = 1 / (10 * nuMax);
+  const nx = Math.floor(2 * xMaxCm / dx + 1e-9) + 1, RE = new Float64Array(nx), IM = new Float64Array(nx);
+  for (let k = 0; k < nus.length; k++) {                    // each spectral component's phasor, rotated step by step in x
+    if (!ws[k]) continue;
+    const a0 = -2 * PI * nus[k] * xMaxCm + ph[k], sr = Math.cos(2 * PI * nus[k] * dx), si = Math.sin(2 * PI * nus[k] * dx);
+    let pr = ws[k] * Math.cos(a0), pi = ws[k] * Math.sin(a0);
+    for (let i = 0; i < nx; i++) { RE[i] += pr; IM[i] += pi; const t = pr * sr - pi * si; pi = pr * si + pi * sr; pr = t; }
+  }
+  const xs = [], iy = [], env = [];
+  for (let i = 0; i < nx; i++) { const re = RE[i] / tot, im = IM[i] / tot; xs.push(1e4 * (-xMaxCm + i * dx)); iy.push(1 + re); env.push(Math.hypot(re, im)); }
+  let lo = Infinity, hi = -Infinity;
+  env.forEach((e, i) => { if (e >= 0.5) { lo = Math.min(lo, xs[i]); hi = Math.max(hi, xs[i]); } });
+  return { xsUm: xs, iy: iy, env: env, nus: nus, ws: ws, fwhmUm: hi - lo, nuMax: nuMax, dnu: dnu };
+}
+
+// ---------- full beam path -----------------------------------------------------------
+/** list of optics {name, dist, diam, aoi (rad), plane, fH, fV} built from LAYOUT */
+function buildPath(L, fa, fb, d12, off, rise, aoiLast, rf) {
+  const t1 = Math.asin(off / d12) / 2, t2 = Math.atan(rise / d12) / 2, E = [];
+  const flat = (r, aoi) => ({ name: r[0], dist: r[1], diam: r[2], aoi: aoi * DEG, plane: r[4], fH: Infinity, fV: Infinity });
+  L.before.forEach(r => E.push(flat(r, r[3])));
+  E.push({ name: "SM1", dist: L.m2ToSM1, diam: 25.4, aoi: t1, plane: "H", fH: fa * Math.cos(t1), fV: fa / Math.cos(t1) });
+  E.push({ name: "SM2", dist: d12, diam: 25.4, aoi: t2, plane: "V", fH: fb / Math.cos(t2), fV: fb * Math.cos(t2) });
+  E.push({ name: "M3", dist: Math.hypot(d12, rise), diam: 25.4, aoi: t2, plane: "V", fH: Infinity, fV: Infinity });
+  L.after.forEach((r, i) => E.push(flat(r, i === L.after.length - 1 ? aoiLast : r[3])));
+  E.push({ name: "OAP1", dist: L.lastToOAP, diam: 25.4, aoi: 0, plane: "H", fH: rf, fV: rf });
+  return E;
+}
+/** trace H and V planes separately through the optics */
+function traceBeam(E, q0, lamMM) {
+  let z = 0, qH = q0, qV = q0;
+  const at = [], curve = { z: [], dH: [], dV: [] };
+  E.forEach(e => {
+    for (let k = 0; k <= 40; k++) {
+      const s = e.dist * k / 40;
+      curve.z.push(z + s); curve.dH.push(2 * wOfQ(qProp(qH, s), lamMM)); curve.dV.push(2 * wOfQ(qProp(qV, s), lamMM));
+    }
+    qH = qProp(qH, e.dist); qV = qProp(qV, e.dist); z += e.dist;
+    at.push(Object.assign({}, e, { z: z, dH: 2 * wOfQ(qH, lamMM), dV: 2 * wOfQ(qV, lamMM), qH: qH, qV: qV }));
+    qH = qLens(qH, e.fH); qV = qLens(qV, e.fV);
+  });
+  return { at: at, curve: curve, qH: qH, qV: qV };
+}
+/** fraction passing one optic (beam centred): usable ellipse is ca D cos(aoi) in the tilt plane, ca D in the other */
+function clipAt(r, ca) {
+  const a = ca * r.diam / 2 * Math.cos(r.aoi), b = ca * r.diam / 2;
+  return r.plane === "V" ? tEllipse(r.dV / 2, r.dH / 2, a, b) : tEllipse(r.dH / 2, r.dV / 2, a, b);
+}
+
+// ---------- telescope output in the two planes -----------------------------------------
+/** q in the horizontal and vertical planes after the telescope (collimated input, spacing f1 + f2 + dsp).
+    SM1 tilts sideways; SM2 tilts up/down when crossed, sideways otherwise. */
+function teleOut(fa, fb, t1, t2, crossed, dsp, wIn, lamMM) {
+  const f1H = fa * Math.cos(t1), f1V = fa / Math.cos(t1);
+  const f2H = crossed ? fb / Math.cos(t2) : fb * Math.cos(t2), f2V = crossed ? fb * Math.cos(t2) : fb / Math.cos(t2);
+  const q0 = qFrom(0, wIn, lamMM), d = fa + fb + dsp;
+  return { qH: qLens(qProp(qLens(q0, f1H), d), f2H), qV: qLens(qProp(qLens(q0, f1V), d), f2V) };
+}
+
+// ---------- OAP with a tilted input: rays + scalar diffraction ---------------------------
+// Parent paraboloid z = (x² + y²)/(4p), p = RFL/2, focus at (0, 0, p). The beam travels along −z, is centred on the
+// mirror centre (2p, 0, p) and leaves along −x. "In-plane" = the x–z plane, in which the OAP turns the beam by 90°.
+/** trace an n × n grid of rays of a collimated Gaussian (1/e² radius w) tilted by ax (in-plane) and ay (out-of-plane),
+    radians, onto an OAP of reflected focal length rf with usable radius rAp (all mm) */
+function oapRays(w, rf, rAp, ax, ay, n) {
+  const p = rf / 2, d = norm3([Math.sin(ax), Math.sin(ay), -Math.cos(ax) * Math.cos(ay)]);
+  const e1 = norm3([1 - d[0] * d[0], -d[0] * d[1], -d[0] * d[2]]), e2 = cross3(d, e1), c0 = [2 * p, 0, p];
+  const h = 2.1 * rAp / n, R = { x: [], y: [], z: [], L: [], A: [], r: [] };
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const u = (i - (n - 1) / 2) * h, v = (j - (n - 1) / 2) * h, A = Math.exp(-(u * u + v * v) / (w * w));
+    if (A < 1e-3) continue;                                                            // A × h² below: field × area
+    const o = [0, 1, 2].map(k => c0[k] - 50 * d[k] + u * e1[k] + v * e2[k]);           // start 50 mm before the mirror
+    const a = d[0] * d[0] + d[1] * d[1], b = 2 * (o[0] * d[0] + o[1] * d[1]) - 4 * p * d[2], c = o[0] * o[0] + o[1] * o[1] - 4 * p * o[2];
+    const t = c / (-0.5 * (b + Math.sqrt(Math.max(b * b - 4 * a * c, 0))));             // nearer root of the quadratic
+    const S = [0, 1, 2].map(k => o[k] + t * d[k]);
+    if (Math.pow(S[0] - 2 * p, 2) + S[1] * S[1] > rAp * rAp) continue;                 // misses the mirror
+    const nr = norm3([2 * S[0], 2 * S[1], -4 * p]), dn = dot3(d, nr);
+    R.x.push(S[0]); R.y.push(S[1]); R.z.push(S[2]); R.L.push(t); R.A.push(A * h * h);
+    R.r.push([0, 1, 2].map(k => d[k] - 2 * dn * nr[k]));                                  // reflected direction
+  }
+  return R;
+}
+/** least-squares focus of the reflected rays (the circle of least confusion), mean direction r0 and focal-plane axes:
+    a1 in the OAP plane, a2 out of it */
+function oapFocus(R) {
+  const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], b = [0, 0, 0]; let r0 = [0, 0, 0];
+  for (let j = 0; j < R.A.length; j++) {
+    const wt = R.A[j] * R.A[j], r = R.r[j], S = [R.x[j], R.y[j], R.z[j]];
+    for (let i = 0; i < 3; i++) { r0[i] += wt * r[i]; for (let k = 0; k < 3; k++) { const m = wt * ((i === k ? 1 : 0) - r[i] * r[k]); M[i][k] += m; b[i] += m * S[k]; } }
+  }
+  r0 = norm3(r0);
+  const det = m => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  const D0 = det(M), P = [0, 1, 2].map(c => det(M.map((row, i) => row.map((x, k) => k === c ? b[i] : x))) / D0);   // Cramer's rule
+  const a2 = norm3([-r0[1] * r0[0], 1 - r0[1] * r0[1], -r0[1] * r0[2]]), a1 = cross3(a2, r0);
+  return { P: P, r0: r0, a1: a1, a2: a2 };
+}
+/** largest distance of any ray from the axis in the plane dz (mm) beyond the focus */
+function oapExtent(R, f, dz) {
+  const C = [0, 1, 2].map(k => f.P[k] + dz * f.r0[k]); let m = 0;
+  for (let j = 0; j < R.A.length; j++) {
+    const r = R.r[j], D = [R.x[j] - C[0], R.y[j] - C[1], R.z[j] - C[2]], t = -dot3(D, f.r0) / dot3(r, f.r0);
+    m = Math.max(m, Math.hypot(D[0] + t * r[0], D[1] + t * r[1], D[2] + t * r[2]));
+  }
+  return m;
+}
+/** rays fine enough that the diffraction sum does not alias for the planes dzs and window half-width hz (mm):
+    the mirror sampling step must stay below λ·RFL / (2.4 × (ray spread + window)). Capped at 120 × 120. */
+function oapSetup(w, rf, rAp, ax, ay, lamMM, dzs, hz) {
+  let R = oapRays(w, rf, rAp, ax, ay, 40), f = oapFocus(R), eps = 0;
+  dzs.forEach(dz => { eps = Math.max(eps, oapExtent(R, f, dz)); });
+  const need = Math.ceil(2.1 * rAp * 2.4 * (eps + Math.SQRT2 * hz) / (lamMM * rf)), n = Math.min(Math.max(40, need), 120);
+  if (n > 40) { R = oapRays(w, rf, rAp, ax, ay, n); f = oapFocus(R); }
+  return { R: R, f: f, n: n, capped: need > 120 };
+}
+/** intensity on an na × nb lattice of points C + s·ea + t·eb (cell centres, s within ±ha, t within ±hb; ea, eb
+    perpendicular unit vectors; all mm). Sum over the mirror of A exp(ik(L + |X − S|)) / |X − S|, done row by row:
+    exact along eb, and |X − S| expanded to second order in s along each row. Returns a Float64Array, row m = m-th t. */
+function oapLattice(R, C, ea, eb, ha, hb, na, nb, lamMM, Lref) {
+  const k = 2 * PI / lamMM, out = new Float64Array(na * nb), re = new Float64Array(na), im = new Float64Array(na);
+  const ds = 2 * ha / na, s0 = -ha + ds / 2;
+  for (let m = 0; m < nb; m++) {
+    const t = -hb + (m + 0.5) * 2 * hb / nb, Cm = [0, 1, 2].map(i => C[i] + t * eb[i]);
+    re.fill(0); im.fill(0);
+    for (let j = 0; j < R.A.length; j++) {
+      const D = [Cm[0] - R.x[j], Cm[1] - R.y[j], Cm[2] - R.z[j]], r = Math.hypot(D[0], D[1], D[2]);
+      const a = R.A[j] / r, c = dot3(D, ea) / r, g = k * c, q = k * (1 - c * c) / (2 * r);
+      // phase k(L + r − Lref) + g s + q s² at s = s0 + i ds, by recurrence: next = this × step, step = step × exp(2i q ds²)
+      const ph0 = k * (R.L[j] + r - Lref) + g * s0 + q * s0 * s0, d0 = g * ds + q * (2 * s0 * ds + ds * ds);
+      let pr = a * Math.cos(ph0), pi = a * Math.sin(ph0), sr = Math.cos(d0), si = Math.sin(d0);
+      const mr = Math.cos(2 * q * ds * ds), mi = Math.sin(2 * q * ds * ds);
+      for (let i = 0; i < na; i++) {
+        re[i] += pr; im[i] += pi;
+        const t1 = pr * sr - pi * si; pi = pr * si + pi * sr; pr = t1;
+        const t2 = sr * mr - si * mi; si = sr * mi + si * mr; sr = t2;
+      }
+    }
+    for (let i = 0; i < na; i++) out[m * na + i] = re[i] * re[i] + im[i] * im[i];
+  }
+  return out;
+}
+/** intensity on an nx × ny grid in the plane dz (mm) beyond the focus f, half-widths hx (along a1) and hy (along a2),
+    centred u0, v0 (optional) from the focus. Row m = a2 index. */
+function oapPlane(R, f, dz, hx, hy, nx, ny, lamMM, Lref, u0, v0) {
+  const C = [0, 1, 2].map(i => f.P[i] + dz * f.r0[i] + (u0 || 0) * f.a1[i] + (v0 || 0) * f.a2[i]);
+  return oapLattice(R, C, f.a1, f.a2, hx, hy, nx, ny, lamMM, Lref);
+}
+/** your instrument's scan axes in the focal frame. The OAP turns the beam roughly level; at the tip the beam points
+    beta below horizontal, and the OAP's +X travel is level, at thX from the beam's direction seen from above; Y is
+    vertical. a1 = level sideways, a2 = "up" across the beam. Moving the OAP by (X, Y) puts the tip at −(X eX + Y eY)
+    from the focus. Also returns how a map displacement splits into sideways and along-the-beam parts. */
+function scanAxes(f, thX, beta) {
+  const cb = Math.cos(beta), sb = Math.sin(beta), ct = Math.cos(thX), st = Math.sin(thX);
+  const up = [0, 1, 2].map(i => -sb * f.r0[i] + cb * f.a2[i]), hb = [0, 1, 2].map(i => cb * f.r0[i] + sb * f.a2[i]);
+  const eX = [0, 1, 2].map(i => ct * hb[i] + st * f.a1[i]);
+  // sideways² of a map step (X, Y) = a X² + b Y² + 2c XY; its smallest eigenvalue sets how much a round spot is stretched
+  const a = st * st + ct * ct * sb * sb, b = cb * cb, c = ct * sb * cb;
+  const mid = (a + b) / 2, dif = Math.sqrt(Math.pow((a - b) / 2, 2) + c * c), lmin = mid - dif;
+  return { eX: eX, eY: up, stretch: 1 / Math.sqrt(lmin), qmin: Math.sqrt(lmin),
+           longAng: Math.atan2(lmin - a, c),                          // direction of the stretched axis on the map (rad)
+           xSide: Math.sqrt(a), xAlong: ct * cb, ySide: cb, yAlong: -sb };
+}
+/** geometric ray spread versus defocus: second moments of the ray hits in planes dz (mm); returns per-plane
+    {dz, lmin, lmax, ang} (variances in mm², ang = direction of the long axis from a1, radians) */
+function oapSpread(R, f, dzs) {
+  // the hit coordinates are linear in dz: x = x0 + dz gx, y = y0 + dz gy
+  let W = 0; const s = { x: 0, y: 0, gx: 0, gy: 0 }, c = { xx: 0, yy: 0, xy: 0, xgx: 0, ygy: 0, xgy: 0, ygx: 0, gxgx: 0, gygy: 0, gxgy: 0 };
+  const rows = [];
+  for (let j = 0; j < R.A.length; j++) {
+    const r = R.r[j], rr0 = dot3(r, f.r0), D = [R.x[j] - f.P[0], R.y[j] - f.P[1], R.z[j] - f.P[2]];
+    const t0 = -dot3(D, f.r0) / rr0, Q = [0, 1, 2].map(k => D[k] + t0 * r[k]);
+    rows.push([dot3(Q, f.a1), dot3(Q, f.a2), dot3(r, f.a1) / rr0, dot3(r, f.a2) / rr0, R.A[j] * R.A[j]]);
+  }
+  rows.forEach(q => { W += q[4]; s.x += q[4] * q[0]; s.y += q[4] * q[1]; s.gx += q[4] * q[2]; s.gy += q[4] * q[3]; });
+  Object.keys(s).forEach(k => s[k] /= W);
+  rows.forEach(q => {
+    const x = q[0] - s.x, y = q[1] - s.y, gx = q[2] - s.gx, gy = q[3] - s.gy, w = q[4] / W;
+    c.xx += w * x * x; c.yy += w * y * y; c.xy += w * x * y; c.xgx += w * x * gx; c.ygy += w * y * gy;
+    c.xgy += w * x * gy; c.ygx += w * y * gx; c.gxgx += w * gx * gx; c.gygy += w * gy * gy; c.gxgy += w * gx * gy;
+  });
+  return dzs.map(z => {
+    const xx = c.xx + 2 * z * c.xgx + z * z * c.gxgx, yy = c.yy + 2 * z * c.ygy + z * z * c.gygy;
+    const xy = c.xy + z * (c.xgy + c.ygx) + z * z * c.gxgy, m = (xx + yy) / 2, d = Math.sqrt(Math.pow((xx - yy) / 2, 2) + xy * xy);
+    return { dz: z, lmin: Math.max(m - d, 0), lmax: m + d, ang: 0.5 * Math.atan2(2 * xy, xx - yy) };
+  });
+}
+/** the two geometric line foci (local minima of the short axis), within ±span mm of the focus */
+function oapLineFoci(R, f, span) {
+  const dzs = range(-span, span, span / 1000), sp = oapSpread(R, f, dzs), out = [];
+  for (let i = 1; i < sp.length - 1; i++) if (sp[i].lmin < sp[i - 1].lmin && sp[i].lmin <= sp[i + 1].lmin) out.push(sp[i]);
+  return out;
+}
+
+// ---------- approach-curve (sweep) files ------------------------------------------------------
+/** read a sweep CSV exported by the AFM software. Handles comma, tab or semicolon separators (with decimal commas
+    when the separator is a semicolon), blank cells (sweeps of different length), and either (Z, signal) column pairs
+    or one shared Z column. Returns {channels: [{name, base, dir, x: [...], y: [...]}], zName} sorted by Z. */
+function parseSweep(text) {
+  const lines = text.replace(/^﻿/, "").split(/\r?\n/).filter(l => l.trim() !== "");
+  if (lines.length < 3) throw new Error("the file has fewer than 3 lines");
+  const sep = [",", "\t", ";"].map(s => [s, lines[0].split(s).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const num = s => { s = (s || "").trim(); if (sep === ";") s = s.replace(",", "."); return s === "" ? NaN : Number(s); };
+  let head = lines[0].split(sep).map(s => s.trim().replace(/^"|"$/g, ""));
+  const hasHeader = head.some(h => h !== "" && !isFinite(num(h)));
+  const rows = (hasHeader ? lines.slice(1) : lines).map(l => l.split(sep).map(num));
+  const nc = Math.max(head.length, ...rows.map(r => r.length));
+  if (!hasHeader) head = Array.from({ length: nc }, (_, i) => i === 0 ? "Z" : "channel " + i);
+  while (head.length < nc) head.push("channel " + head.length);
+  const col = i => rows.map(r => r[i]);
+  // (Z, signal) pairs when every other header repeats or looks like a position/voltage column
+  const zLike = h => /^(z|x|voltage|volt|v|height|distance|position|piezo|nm|z \(nm\)|z position|time)\b/i.test(h);
+  const evens = head.filter((h, i) => i % 2 === 0);
+  const paired = nc % 2 === 0 && nc >= 2 && (evens.every(h => h === evens[0]) || evens.every(zLike));
+  const channels = [];
+  const add = (xi, yi) => {
+    const xs = col(xi), ys = col(yi), pts = [];
+    for (let k = 0; k < xs.length; k++) if (isFinite(xs[k]) && isFinite(ys[k])) pts.push([xs[k], ys[k]]);
+    if (pts.length < 10) return;
+    pts.sort((a, b) => a[0] - b[0]);
+    const name = head[yi] || "channel " + yi;
+    const dm = name.match(/\b(dn|down|approach|extend|ext|trace)\b/i), um = name.match(/\b(up|retract|ret|retrace|withdraw)\b/i);
+    const dir = dm ? "Dn" : um ? "Up" : "";
+    const base = name.replace(/\b(dn|down|approach|extend|ext|trace|up|retract|ret|retrace|withdraw)\b/i, "").replace(/\s+/g, " ").trim();
+    channels.push({ name: name, base: base || name, dir: dir, x: pts.map(p => p[0]), y: pts.map(p => p[1]) });
+  };
+  if (paired) for (let i = 0; i < nc; i += 2) add(i, i + 1);
+  else for (let i = 1; i < nc; i++) add(0, i);
+  if (!channels.length) throw new Error("no numeric data columns found");
+  return { channels: channels, zName: paired ? evens[0] : head[0] };
+}
+
+/** moving average over k points (k odd), shrinking the window at the ends */
+function movAvg(y, k) {
+  const h = Math.floor(k / 2), out = new Array(y.length), cs = [0];
+  for (let i = 0; i < y.length; i++) cs.push(cs[i] + y[i]);
+  for (let i = 0; i < y.length; i++) { const a = Math.max(0, i - h), b = Math.min(y.length, i + h + 1); out[i] = (cs[b] - cs[a]) / (b - a); }
+  return out;
+}
+/** least-squares straight line through (x, y): {m, c, rms} */
+function lineFit(x, y) {
+  const n = x.length; let sx = 0, sy = 0, sxx = 0, sxy = 0;
+  for (let i = 0; i < n; i++) { sx += x[i]; sy += y[i]; sxx += x[i] * x[i]; sxy += x[i] * y[i]; }
+  const m = (n * sxy - sx * sy) / (n * sxx - sx * sx), c = (sy - m * sx) / n;
+  let r = 0; for (let i = 0; i < n; i++) r += Math.pow(y[i] - m * x[i] - c, 2);
+  return { m: m, c: c, rms: Math.sqrt(r / n) };
+}
+/** interpolate y(x) on sorted x */
+function interp(xs, ys, x) {
+  if (x <= xs[0]) return ys[0]; if (x >= xs[xs.length - 1]) return ys[ys.length - 1];
+  let lo = 0, hi = xs.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (xs[mid] > x) hi = mid; else lo = mid; }
+  return ys[lo] + (ys[hi] - ys[lo]) * (x - xs[lo]) / (xs[hi] - xs[lo]);
+}
+
+/** analyse one sweep direction. amp = amplitude channel; sigs = other channels of the same direction.
+    o: {lo, hi} fit window as fractions of the free amplitude, zScale = nm per Z unit.
+    Works in u = distance from the sample side (u grows away from the sample), in nm. */
+function analyseDirection(amp, sigs, o) {
+  const n = amp.x.length, xr = amp.x[n - 1] - amp.x[0], tail = Math.max(5, Math.round(0.12 * n));
+  const med = a => { const s = a.slice().sort((p, q) => p - q); return s[Math.floor(s.length / 2)]; };
+  const loEnd = med(amp.y.slice(0, tail)), hiEnd = med(amp.y.slice(n - tail));
+  const sgn = hiEnd >= loEnd ? 1 : -1;                                     // +1: free amplitude at large Z
+  const toU = x => sgn * x * o.zScale;
+  const pts = amp.x.map((x, i) => [toU(x), amp.y[i]]).sort((a, b) => a[0] - b[0]);
+  const u = pts.map(p => p[0]), a = pts.map(p => p[1]);
+  const farA = a.slice(n - tail), free = med(farA);
+  const noise = Math.sqrt(farA.reduce((s, v) => s + (v - free) * (v - free), 0) / farA.length);
+  const k = Math.max(5, 2 * Math.round(0.006 * n) + 1), as = movAvg(a, k);
+  // fit window: from the sample side up to where the smoothed amplitude first reaches hi × free
+  let iHi = as.findIndex(v => v >= o.hi * free); if (iHi < 0) iHi = n - 1;
+  const fx = [], fy = [];
+  for (let i = 0; i < iHi; i++) if (a[i] >= o.lo * free) { fx.push(u[i]); fy.push(a[i]); }
+  const res = { free: free, noise: noise, sgn: sgn, u: u, a: a, nFit: fx.length, minFrac: Math.min(...as) / free };
+  if (fx.length < 8) { res.error = "too few points between " + Math.round(100 * o.lo) + " and " + Math.round(100 * o.hi) + " % of the free amplitude"; return res; }
+  const L = lineFit(fx, fy), half = Math.floor(fx.length / 2);
+  const L1 = lineFit(fx.slice(0, half), fy.slice(0, half)), L2 = lineFit(fx.slice(half), fy.slice(half));
+  Object.assign(res, {
+    slope: L.m, A0: free / L.m, uKnee: (free - L.c) / L.m, uZero: -L.c / L.m, rms: L.rms,
+    curv: (L1.m - L2.m) / L.m, fitU: [fx[0], fx[fx.length - 1]], line: L,
+  });
+  // signal channels: peak (best setpoint), level far away (background), decay beyond the knee
+  res.sigs = sigs.map(s => {
+    const sp = s.x.map((x, i) => [toU(x), s.y[i]]).sort((p, q) => p[0] - q[0]);
+    const su = sp.map(p => p[0]), sy = sp.map(p => p[1]), m = su.length;
+    const ss = movAvg(sy, Math.max(5, 2 * Math.round(0.008 * m) + 1));
+    let ip = 0; ss.forEach((v, i) => { if (v > ss[ip]) ip = i; });
+    const far = med(sy.slice(m - Math.max(5, Math.round(0.12 * m)))), pk = ss[ip];
+    const aAt = interp(u, as, su[ip]);
+    const atKnee = interp(su, ss, res.uKnee), ex0 = atKnee - far;
+    let decay = NaN, dEnd = NaN;
+    if (ex0 > 0.05 * Math.abs(pk) && res.uKnee < su[m - 1]) {
+      const fxs = [], fys = [];
+      for (let i = 0; i < m; i++) {
+        if (su[i] < res.uKnee) continue;
+        const e = ss[i] - far; if (e < 0.15 * ex0) break;
+        fxs.push(su[i] - res.uKnee); fys.push(Math.log(e));
+      }
+      if (fxs.length >= 5) { const D = lineFit(fxs, fys); if (D.m < 0) { decay = -1 / D.m; dEnd = fxs[fxs.length - 1]; } }
+    }
+    return { name: s.base, peak: pk, uPeak: su[ip], aFrac: aAt / free, far: far, atKnee: atKnee, decay: decay, dEnd: dEnd, u: su, y: sy, ys: ss };
+  });
+  return res;
+}
+
+/** analyse a parsed sweep: find the amplitude channel, group the others by direction */
+function analyseSweep(P, o) {
+  let amps = P.channels.filter(c => /amp/i.test(c.base) && !/phase/i.test(c.base)), note = "";
+  if (!amps.length && P.channels.every(c => /^channel \d+$/.test(c.base))) { amps = [P.channels[0]]; note = "The file has no column names, so the first data column is taken as the amplitude."; }
+  if (!amps.length) return { error: "No amplitude column found (it needs \"Amp\" in its name), so only the raw channels are shown.", P: P };
+  const dirs = amps.map(a => ({ dir: a.dir, amp: a, r: analyseDirection(a, P.channels.filter(c => !amps.includes(c) && c.dir === a.dir), o) }));
+  return { P: P, dirs: dirs, ampName: amps[0].base, note: note };
+}
+</script>
+
+<!-- ============================================================================
+     APP — plotting helpers, the panel framework, and the panels.
+     ============================================================================ -->
+<script id="app">
+const D = DEFAULTS;
+
+// ---------- beam-path layout: the file's LAYOUT, or a copy edited in the browser ("Edit the beam path" tab) ----------
+// The edited copy is kept in this browser (localStorage). If you later change LAYOUT in the file itself, the file wins.
+const FILE_LAYOUT = JSON.parse(JSON.stringify(LAYOUT)), LAYOUT_KEY = "nanoIR-calculator.layout";
+let layoutEdited = false;
+function validLayout(L) {
+  const row = r => Array.isArray(r) && r.length === 5 && typeof r[0] === "string" && r[1] > 0 && r[2] > 0 && r[3] >= 0 && r[3] < 90 && (r[4] === "H" || r[4] === "V");
+  return L && Array.isArray(L.before) && Array.isArray(L.after) && L.before.every(row) && L.after.every(row) &&
+    [L.m2ToSM1, L.sm1ToSM2, L.lastToOAP].every(x => x > 0) && L.side > 0 && L.side < L.sm1ToSM2 && L.rise >= 0;
+}
+function saveLayout(L) {
+  try {
+    if (L === null) localStorage.removeItem(LAYOUT_KEY);
+    else localStorage.setItem(LAYOUT_KEY, JSON.stringify({ base: JSON.stringify(FILE_LAYOUT), layout: L }));
+    return true;
+  } catch (e) { return false; }
+}
+(function loadLayout() {
+  try {
+    const s = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "null");
+    if (!s) return;
+    if (s.base !== JSON.stringify(FILE_LAYOUT) || !validLayout(s.layout)) { localStorage.removeItem(LAYOUT_KEY); return; }   // the file changed: it wins
+    Object.assign(LAYOUT, s.layout); layoutEdited = true;
+  } catch (e) { /* no storage (some browsers block it for local files): edits last until the page is closed */ }
+})();
+/** LAYOUT as code, to paste over the LAYOUT block in SETTINGS */
+function layoutCode(L) {
+  const rows = a => "[ " + a.map(r => "[" + JSON.stringify(r[0]) + ", " + r.slice(1, 4).join(", ") + ", " + JSON.stringify(r[4]) + "]").join(",\n           ") + " ]";
+  return "const LAYOUT = {\n  before: " + rows(L.before) + ",\n  m2ToSM1: " + L.m2ToSM1 + ",\n  sm1ToSM2: " + L.sm1ToSM2 +
+    ",\n  side: " + L.side + ",\n  rise: " + L.rise + ",\n  after: " + rows(L.after) + ",\n  lastToOAP: " + L.lastToOAP + ",\n};";
+}
+const COL = { blue: "#3373d9", orange: "#e68019", red: "#d32f2f", gray: "#8a8f98" };
+
+// ---------- number formatting ---------------------------------------------------------
+function fmt(x, n) {
+  if (x === Infinity) return "∞"; if (x === -Infinity) return "−∞";
+  if (typeof x !== "number" || !isFinite(x)) return "–";
+  let s = x.toFixed(n); if (+s === 0) s = (0).toFixed(n);
+  return s.replace("-", "−");
+}
+function sup(e) { const m = { "-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹" }; return String(e).split("").map(c => m[c]).join(""); }
+/** n significant digits; scientific notation outside 0.001 .. 100000 */
+function sig(x, n) {
+  if (!isFinite(x)) return "–"; if (x === 0) return "0";
+  const e = Math.floor(Math.log10(Math.abs(x)));
+  if (e >= -3 && e < 5) return String(+x.toPrecision(n)).replace("-", "−");
+  return (x / Math.pow(10, e)).toFixed(n - 1).replace("-", "−") + "×10" + sup(e);
+}
+/** readout table: rows of [label, value, "hi"?]; the string "head:Title" makes a heading row */
+function table(rows) {
+  return '<table class="ro">' + rows.map(r => {
+    if (typeof r === "string") return '<tr class="head"><td colspan="2">' + r.replace("head:", "") + '</td></tr>';
+    return '<tr' + (r[2] ? ' class="' + r[2] + '"' : '') + '><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>';
+  }).join("") + '</table>';
+}
+function gridTable(head, rows) {
+  return '<table class="grid"><tr>' + head.map(h => '<th>' + h + '</th>').join("") + '</tr>' +
+    rows.map(r => '<tr>' + r.map(c => '<td>' + c + '</td>').join("") + '</tr>').join("") + '</table>';
+}
+
+// ---------- canvas plotting -------------------------------------------------------------
+function setupCanvas(cv, w, h) {
+  const r = window.devicePixelRatio || 1;
+  cv.width = Math.round(w * r); cv.height = Math.round(h * r); cv.style.width = w + "px"; cv.style.height = h + "px";
+  const ctx = cv.getContext("2d"); ctx.setTransform(r, 0, 0, r, 0, 0); return ctx;
+}
+function niceTicks(lo, hi, n) {
+  const span = hi - lo; if (!(span > 0)) return [lo];
+  const raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag;
+  const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag, t = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) t.push(Math.abs(v) < step * 1e-9 ? 0 : v);
+  return t;
+}
+function tickLabel(v, step) { const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)); return v.toFixed(d).replace("-", "−"); }
+
+/** line plot. o: {w,h,xlim,ylim,xlabel,ylabel,title,noYTicks, series:[{x,y,color,width,dash,fill}],
+    polys:[{x,y,color}], rects:[{x0,x1,y0,y1,color}], lines:[{pts,color,width,dash}], vlines:[{x,color,dash}],
+    points:[{x,y,color,r}], texts:[{x,y,text,size,color,align}], legend:[{label,color,dash}] } */
+function linePlot(cv, o) {
+  const W = o.w || 540, H = o.h || 280, ctx = setupCanvas(cv, W, H);
+  const m = { l: o.noYTicks ? 30 : 60, r: 14, t: o.title ? 28 : 12, b: 42 }, pw = W - m.l - m.r, ph = H - m.t - m.b;
+  let xlo = Infinity, xhi = -Infinity, ylo = Infinity, yhi = -Infinity;
+  (o.series || []).forEach(s => s.x.forEach((x, i) => {
+    const y = s.y[i];
+    if (isFinite(x)) { xlo = Math.min(xlo, x); xhi = Math.max(xhi, x); }
+    if (isFinite(y)) { ylo = Math.min(ylo, y); yhi = Math.max(yhi, y); }
+  }));
+  const xl = o.xlim || [xlo, xhi];
+  let yl = o.ylim;
+  if (!yl) { const pad = (yhi - ylo) * 0.06 || 1; yl = [ylo - pad, yhi + pad]; }
+  const X = x => m.l + (x - xl[0]) / (xl[1] - xl[0]) * pw, Y = y => m.t + ph - (y - yl[0]) / (yl[1] - yl[0]) * ph;
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  ctx.font = "11px sans-serif"; ctx.strokeStyle = "#eceef1"; ctx.lineWidth = 1; ctx.fillStyle = "#555";
+  const xt = niceTicks(xl[0], xl[1], o.xticks || 6), xs = xt.length > 1 ? xt[1] - xt[0] : 1;
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  xt.forEach(t => { const px = X(t); if (px < m.l - 0.5 || px > m.l + pw + 0.5) return; ctx.beginPath(); ctx.moveTo(px, m.t); ctx.lineTo(px, m.t + ph); ctx.stroke(); ctx.fillText(tickLabel(t, xs), px, m.t + ph + 4); });
+  if (!o.noYTicks) {
+    const yt = niceTicks(yl[0], yl[1], o.yticks || 5), ys = yt.length > 1 ? yt[1] - yt[0] : 1;
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    yt.forEach(t => { const py = Y(t); if (py < m.t - 0.5 || py > m.t + ph + 0.5) return; ctx.beginPath(); ctx.moveTo(m.l, py); ctx.lineTo(m.l + pw, py); ctx.stroke(); ctx.fillText(tickLabel(t, ys), m.l - 5, py); });
+  }
+  ctx.fillStyle = "#222"; ctx.font = "12px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+  if (o.xlabel) ctx.fillText(o.xlabel, m.l + pw / 2, H - 4);
+  if (o.ylabel) { ctx.save(); ctx.translate(13, m.t + ph / 2); ctx.rotate(-PI / 2); ctx.textBaseline = "middle"; ctx.fillText(o.ylabel, 0, 0); ctx.restore(); }
+  if (o.title) { ctx.font = "600 12.5px sans-serif"; ctx.textBaseline = "middle"; ctx.fillText(o.title, m.l + pw / 2, 14); }
+  ctx.save(); ctx.beginPath(); ctx.rect(m.l, m.t, pw, ph); ctx.clip();
+  (o.rects || []).forEach(r => { ctx.fillStyle = r.color; const x0 = X(r.x0), x1 = X(r.x1), y0 = Y(r.y0), y1 = Y(r.y1); ctx.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)); });
+  (o.polys || []).forEach(pg => { ctx.beginPath(); pg.x.forEach((x, i) => { i ? ctx.lineTo(X(x), Y(pg.y[i])) : ctx.moveTo(X(x), Y(pg.y[i])); }); ctx.closePath(); ctx.fillStyle = pg.color; ctx.fill(); });
+  (o.series || []).forEach(s => {
+    if (s.fill) { ctx.beginPath(); ctx.moveTo(X(s.x[0]), Y(0)); s.x.forEach((x, i) => ctx.lineTo(X(x), Y(s.y[i]))); ctx.lineTo(X(s.x[s.x.length - 1]), Y(0)); ctx.closePath(); ctx.fillStyle = s.fill; ctx.fill(); }
+    ctx.beginPath(); let on = false;
+    s.x.forEach((x, i) => { const y = s.y[i]; if (!isFinite(x) || !isFinite(y)) { on = false; return; } if (on) ctx.lineTo(X(x), Y(y)); else { ctx.moveTo(X(x), Y(y)); on = true; } });
+    ctx.strokeStyle = s.color || "#333"; ctx.lineWidth = s.width || 1.8; ctx.setLineDash(s.dash || []); ctx.stroke(); ctx.setLineDash([]);
+  });
+  (o.lines || []).forEach(l => { ctx.beginPath(); l.pts.forEach((p, i) => i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))); ctx.strokeStyle = l.color || "#333"; ctx.lineWidth = l.width || 1.5; ctx.setLineDash(l.dash || []); ctx.stroke(); ctx.setLineDash([]); });
+  (o.vlines || []).forEach(l => { ctx.beginPath(); ctx.moveTo(X(l.x), m.t); ctx.lineTo(X(l.x), m.t + ph); ctx.strokeStyle = l.color || COL.red; ctx.lineWidth = l.width || 1.5; ctx.setLineDash(l.dash || []); ctx.stroke(); ctx.setLineDash([]); });
+  (o.points || []).forEach(p => { ctx.beginPath(); ctx.arc(X(p.x), Y(p.y), p.r || 4.5, 0, 2 * PI); ctx.fillStyle = p.color || COL.red; ctx.fill(); });
+  (o.texts || []).forEach(t => { ctx.font = (t.size || 10.5) + "px sans-serif"; ctx.fillStyle = t.color || "#333"; ctx.textAlign = t.align || "center"; ctx.textBaseline = "middle"; ctx.fillText(t.text, X(t.x) + (t.dx || 0), Y(t.y) + (t.dy || 0)); });
+  ctx.restore();
+  ctx.strokeStyle = "#a9adb4"; ctx.lineWidth = 1; ctx.strokeRect(m.l + 0.5, m.t + 0.5, pw - 1, ph - 1);
+  if (o.legend) {
+    ctx.font = "11px sans-serif"; const lw = Math.max.apply(null, o.legend.map(l => ctx.measureText(l.label).width)) + 38, lh = 16;
+    const bx = o.legendLeft ? m.l + 8 : m.l + pw - lw - 8, by = o.legendBottom ? m.t + ph - o.legend.length * lh - 12 : m.t + 8;
+    ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fillRect(bx, by, lw, o.legend.length * lh + 6); ctx.strokeStyle = "#ddd"; ctx.strokeRect(bx + 0.5, by + 0.5, lw, o.legend.length * lh + 6);
+    o.legend.forEach((l, i) => {
+      const y = by + 11 + i * lh; ctx.beginPath(); ctx.moveTo(bx + 6, y); ctx.lineTo(bx + 26, y); ctx.strokeStyle = l.color; ctx.lineWidth = 2; ctx.setLineDash(l.dash || []); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = "#333"; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(l.label, bx + 31, y);
+    });
+  }
+}
+
+/** schematic drawing in world units (mm) with equal aspect. bbox = [xmin, xmax, ymin, ymax] */
+function sketch(cv, W, H, bbox, title, draw) {
+  const ctx = setupCanvas(cv, W, H); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  const top = title ? 26 : 10, pad = 12;
+  const s = Math.min((W - 2 * pad) / (bbox[1] - bbox[0]), (H - top - pad) / (bbox[3] - bbox[2]));
+  const ox = (W - s * (bbox[1] - bbox[0])) / 2, oy = top + (H - top - pad - s * (bbox[3] - bbox[2])) / 2;
+  const T = (x, y) => [ox + (x - bbox[0]) * s, oy + (bbox[3] - y) * s];
+  const g = {
+    ctx: ctx, s: s, T: T,
+    line(pts, color, width, dash) { ctx.beginPath(); pts.forEach((p, i) => { const q = T(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.strokeStyle = color; ctx.lineWidth = width || 1.5; ctx.setLineDash(dash || []); ctx.stroke(); ctx.setLineDash([]); },
+    poly(pts, fill) { ctx.beginPath(); pts.forEach((p, i) => { const q = T(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); },
+    ellipse(cx0, cy0, rx, ry, stroke, fill, dash, width) { const q = T(cx0, cy0); ctx.beginPath(); ctx.ellipse(q[0], q[1], Math.max(rx * s, 0.1), Math.max(ry * s, 0.1), 0, 0, 2 * PI); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width || 1.3; ctx.setLineDash(dash || []); ctx.stroke(); ctx.setLineDash([]); } },
+    dot(x, y, r, color) { const q = T(x, y); ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, 2 * PI); ctx.fillStyle = color; ctx.fill(); },
+    text(str, x, y, o) { o = o || {}; const q = T(x, y); ctx.font = (o.bold ? "700 " : "") + (o.size || 12) + "px sans-serif"; ctx.fillStyle = o.color || "#222"; ctx.textAlign = o.align || "center"; ctx.textBaseline = "middle"; ctx.fillText(str, q[0] + (o.dx || 0), q[1] + (o.dy || 0)); },
+  };
+  draw(g);
+  if (title) { ctx.font = "600 12.5px sans-serif"; ctx.fillStyle = "#222"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(title, W / 2, 14); }
+}
+function mirrorSeg(g, p, n, r) { const t = [-n[1], n[0]]; g.line([[p[0] - r * t[0], p[1] - r * t[1]], [p[0] + r * t[0], p[1] + r * t[1]]], "#333", 5); }
+function norm2(a) { const n = Math.hypot(a[0], a[1]); return [a[0] / n, a[1] / n]; }
+function bboxOf(pts, padX, padY) { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min.apply(null, xs) - padX, Math.max.apply(null, xs) + padX, Math.min.apply(null, ys) - padY, Math.max.apply(null, ys) + padY]; }
+function range(a, b, step) { const r = []; for (let x = a; x <= b + step * 1e-9; x += step) r.push(x); return r; }
+
+// ---------- false-colour maps --------------------------------------------------------------
+/** rainbow palette like the instrument software: purple, blue, cyan, green, yellow, orange, red (t = 0 .. 1) */
+const RAINBOW = [[0, 90, 0, 150], [0.1, 0, 0, 255], [0.3, 0, 190, 255], [0.45, 0, 215, 120], [0.6, 120, 225, 0], [0.75, 255, 225, 0], [0.88, 255, 130, 0], [1, 215, 0, 0]];
+function rainbow(t) {
+  t = Math.min(1, Math.max(0, t || 0));
+  for (let i = 1; i < RAINBOW.length; i++) if (t <= RAINBOW[i][0]) {
+    const a = RAINBOW[i - 1], b = RAINBOW[i], s = (t - a[0]) / (b[0] - a[0]);
+    return [1, 2, 3].map(k => Math.round(a[k] + s * (b[k] - a[k])));
+  }
+  return RAINBOW[RAINBOW.length - 1].slice(1);
+}
+/** an nx × ny image (row 0 at the top) coloured from val(i, j) in 0 .. 1 */
+function heatImage(nx, ny, val) {
+  const c = document.createElement("canvas"); c.width = nx; c.height = ny;
+  const cx = c.getContext("2d"), img = cx.createImageData(nx, ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const col = rainbow(val(i, j)), q = 4 * (j * nx + i);
+    img.data[q] = col[0]; img.data[q + 1] = col[1]; img.data[q + 2] = col[2]; img.data[q + 3] = 255;
+  }
+  cx.putImageData(img, 0, 0); return c;
+}
+/** swap the axes of an nx × ny map stored row by row */
+function transpose(a, nx, ny) { const b = new Float64Array(a.length); for (let m = 0; m < ny; m++) for (let i = 0; i < nx; i++) b[i * ny + m] = a[m * nx + i]; return b; }
+/** false-colour map with axes and colour bar (equal scales on x and y).
+    o: {w, h, nx, ny, data (row m = m-th y value from the bottom), xlim, ylim, vmin, vmax, xlabel, ylabel, title, cbar,
+        smooth, cross: [x, y], rect: [x0, x1, y0, y1]} */
+function heatPlot(cv, o) {
+  const W = o.w, H = o.h, ctx = setupCanvas(cv, W, H);
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  const m = { l: 52, r: o.cbar ? 78 : 16, t: o.title ? 30 : 12, b: 42 };
+  const sx = o.xlim[1] - o.xlim[0], sy = o.ylim[1] - o.ylim[0], s = Math.min((W - m.l - m.r) / sx, (H - m.t - m.b) / sy);
+  const pw = s * sx, ph = s * sy, X = x => m.l + (x - o.xlim[0]) * s, Y = y => m.t + ph - (y - o.ylim[0]) * s;
+  const span = (o.vmax - o.vmin) || 1;
+  ctx.imageSmoothingEnabled = !!o.smooth;
+  ctx.drawImage(heatImage(o.nx, o.ny, (i, j) => (o.data[(o.ny - 1 - j) * o.nx + i] - o.vmin) / span), m.l, m.t, pw, ph);
+  ctx.imageSmoothingEnabled = true;
+  ctx.strokeStyle = "#a9adb4"; ctx.lineWidth = 1; ctx.strokeRect(m.l + 0.5, m.t + 0.5, pw - 1, ph - 1);
+  ctx.font = "11px sans-serif"; ctx.fillStyle = "#555"; ctx.strokeStyle = "#888";
+  const xt = niceTicks(o.xlim[0], o.xlim[1], 5), xs = xt.length > 1 ? xt[1] - xt[0] : 1;
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  xt.forEach(t => { const px = X(t); ctx.beginPath(); ctx.moveTo(px, m.t + ph); ctx.lineTo(px, m.t + ph + 4); ctx.stroke(); ctx.fillText(tickLabel(t, xs), px, m.t + ph + 6); });
+  const yt = niceTicks(o.ylim[0], o.ylim[1], 5), ys = yt.length > 1 ? yt[1] - yt[0] : 1;
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  yt.forEach(t => { const py = Y(t); ctx.beginPath(); ctx.moveTo(m.l - 4, py); ctx.lineTo(m.l, py); ctx.stroke(); ctx.fillText(tickLabel(t, ys), m.l - 6, py); });
+  ctx.fillStyle = "#222"; ctx.font = "12px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+  if (o.xlabel) ctx.fillText(o.xlabel, m.l + pw / 2, m.t + ph + 38);
+  if (o.ylabel) { ctx.save(); ctx.translate(13, m.t + ph / 2); ctx.rotate(-PI / 2); ctx.textBaseline = "middle"; ctx.fillText(o.ylabel, 0, 0); ctx.restore(); }
+  if (o.title) { ctx.font = "600 12.5px sans-serif"; ctx.textBaseline = "middle"; ctx.fillText(o.title, W / 2, 15); }
+  ctx.save(); ctx.beginPath(); ctx.rect(m.l, m.t, pw, ph); ctx.clip(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.2;
+  if (o.rect) { ctx.setLineDash([5, 4]); ctx.strokeRect(X(o.rect[0]), Y(o.rect[3]), (o.rect[1] - o.rect[0]) * s, (o.rect[3] - o.rect[2]) * s); ctx.setLineDash([]); }
+  if (o.cross) { const cx0 = X(o.cross[0]), cy0 = Y(o.cross[1]), r = 0.12 * Math.min(pw, ph); ctx.beginPath(); ctx.moveTo(cx0 - r, cy0); ctx.lineTo(cx0 + r, cy0); ctx.moveTo(cx0, cy0 - r); ctx.lineTo(cx0, cy0 + r); ctx.stroke(); }
+  ctx.restore();
+  if (o.cbar) {
+    const bx = m.l + pw + 14, bw = 14;
+    ctx.imageSmoothingEnabled = true; ctx.drawImage(heatImage(1, 128, (i, j) => 1 - j / 127), bx, m.t, bw, ph);
+    ctx.strokeStyle = "#a9adb4"; ctx.strokeRect(bx + 0.5, m.t + 0.5, bw - 1, ph - 1);
+    const ct = niceTicks(o.vmin, o.vmax, 4), cs = ct.length > 1 ? ct[1] - ct[0] : 1;
+    ctx.font = "11px sans-serif"; ctx.fillStyle = "#555"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ct.forEach(t => { const py = m.t + ph - (t - o.vmin) / span * ph; if (py < m.t - 1 || py > m.t + ph + 1) return; ctx.fillText(tickLabel(t, cs), bx + bw + 4, py); });
+    ctx.save(); ctx.translate(W - 10, m.t + ph / 2); ctx.rotate(-PI / 2); ctx.fillStyle = "#222"; ctx.font = "12px sans-serif"; ctx.textAlign = "center"; ctx.fillText(o.cbar, 0, 0); ctx.restore();
+  }
+}
+
+// ---------- panel framework ---------------------------------------------------------------
+const PANELS = [];
+function panel(def) { PANELS.push(def); }
+function decimals(step) { return Math.max(0, Math.ceil(-Math.log10(step) - 1e-9)); }
+
+function buildPanel(p) {
+  const sec = document.createElement("section"); sec.className = "panel"; sec.id = "p-" + p.id;
+  sec.innerHTML = '<h2>' + p.title + '</h2>' + (p.intro || []).map(t => '<p class="intro">' + t + '</p>').join("");
+  const body = document.createElement("div"); body.className = "body";
+  const ctl = document.createElement("div"); ctl.className = "controls";
+  const out = document.createElement("div"); out.className = "outputs";
+  if (p.controls && p.controls.length) body.appendChild(ctl);
+  body.appendChild(out); sec.appendChild(body);
+  const v = {}, setters = {}, el = {};
+  const err = document.createElement("div"); err.className = "err";
+  let pending = false;
+  const shows = [];                                                         // controls with show(v): hidden when false
+  const update = () => {
+    shows.forEach(sv => { sv.row.style.display = sv.show(v) ? "" : "none"; });
+    try { p.render(v, el); err.textContent = ""; } catch (e) { err.textContent = "Calculation error: " + e.message; console.error(e); }
+  };
+  const schedule = () => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; update(); }); } };
+  const set = (k, val) => { v[k] = val; if (setters[k]) setters[k](val); schedule(); };
+  (p.controls || []).forEach(c => {
+    if (c.type === "sep") { ctl.appendChild(document.createElement("hr")); return; }
+    const row = document.createElement("div"); row.className = "ctl";
+    if (c.type === "slider") {
+      v[c.key] = c.value; const dec = decimals(c.step);
+      row.innerHTML = '<label>' + c.label + '</label><div class="sl"><input type="range"><input type="number"></div>';
+      const ins = row.querySelectorAll("input"), r = ins[0], n = ins[1];
+      r.min = c.min; r.max = c.max; r.step = c.step; r.value = c.value; n.step = c.step; n.value = (+c.value).toFixed(dec);
+      r.addEventListener("input", () => { v[c.key] = +r.value; n.value = (+r.value).toFixed(dec); n.classList.remove("editing"); schedule(); });
+      // a typed value is used only on Enter or when you leave the box (never half-typed), clamped to the slider range
+      n.addEventListener("input", () => n.classList.add("editing"));
+      n.addEventListener("change", () => {
+        n.classList.remove("editing");
+        const x = parseFloat(n.value);
+        if (!isFinite(x)) { n.value = (+v[c.key]).toFixed(dec); return; }
+        const y = Math.min(c.max, Math.max(c.min, x));
+        if (y !== x) n.value = y.toFixed(dec);
+        v[c.key] = y; r.value = y; schedule();
+      });
+      setters[c.key] = val => { r.value = val; n.value = (+val).toFixed(dec); n.classList.remove("editing"); };
+    } else if (c.type === "choice") {
+      v[c.key] = c.value;
+      row.innerHTML = '<label>' + c.label + '</label><div class="seg"></div>';
+      const seg = row.querySelector(".seg");
+      const btns = c.options.map(o => { const b = document.createElement("button"); b.textContent = o; b.onclick = () => set(c.key, o); seg.appendChild(b); return b; });
+      setters[c.key] = val => btns.forEach((b, i) => b.classList.toggle("on", c.options[i] === val));
+      setters[c.key](c.value);
+    } else if (c.type === "check") {
+      v[c.key] = c.value;
+      row.innerHTML = '<label class="chk"><input type="checkbox"> ' + c.label + '</label>';
+      const cb = row.querySelector("input"); cb.checked = c.value;
+      cb.addEventListener("change", () => { v[c.key] = cb.checked; schedule(); });
+      setters[c.key] = val => { cb.checked = val; };
+    } else if (c.type === "button") {
+      const b = document.createElement("button"); b.className = "act"; b.textContent = c.label; b.onclick = () => c.action(v, set); row.appendChild(b);
+    } else if (c.type === "file") {
+      // drop a file anywhere on this panel, or click the box to choose one; v[key] = {name, text}
+      v[c.key] = null;
+      row.innerHTML = '<div class="drop"></div><input type="file" style="display:none">';
+      const box = row.querySelector(".drop"), inp = row.querySelector("input");
+      if (c.accept) inp.accept = c.accept;
+      const showName = f => { box.innerHTML = f ? "<b>" + f.name + "</b><br>drop another file to replace it" : c.label; };
+      const load = file => { const rd = new FileReader(); rd.onload = () => { set(c.key, { name: file.name, text: rd.result }); if (c.then) c.then(v, set); }; rd.readAsText(file); };
+      box.onclick = () => inp.click();
+      inp.onchange = () => { if (inp.files[0]) load(inp.files[0]); inp.value = ""; };
+      sec.addEventListener("dragover", e => { e.preventDefault(); box.classList.add("over"); });
+      sec.addEventListener("dragleave", e => { if (!sec.contains(e.relatedTarget)) box.classList.remove("over"); });
+      sec.addEventListener("drop", e => { e.preventDefault(); box.classList.remove("over"); if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); });
+      setters[c.key] = showName; showName(null);
+    }
+    if (c.show) shows.push({ row: row, show: c.show });
+    ctl.appendChild(row);
+  });
+  if (p.controls && p.controls.length) {
+    const rb = document.createElement("button"); rb.className = "reset"; rb.textContent = "Reset to defaults";
+    rb.onclick = () => p.controls.forEach(c => { if (c.key !== undefined && c.type !== "file") set(c.key, c.value); });
+    ctl.appendChild(rb);
+  }
+  (p.outputs || []).forEach(o => {
+    if (o.type === "break") { const b = document.createElement("div"); b.className = "brk"; out.appendChild(b); return; }
+    const e = document.createElement(o.type === "canvas" ? "canvas" : "div");
+    if (o.type !== "canvas") e.className = o.plain ? "" : "readout";
+    el[o.name] = e; out.appendChild(e);
+  });
+  out.appendChild(err);
+  p._update = update; p._set = set;
+  return sec;
+}
+
+// =====================================================================================
+// PANELS
+// =====================================================================================
+
+panel({
+  id: "clip", nav: "Clipping on angled optics", group: "Beam delivery",
+  title: "Clipping on an angled flat and the OAP",
+  intro: ["A flat at angle θ looks only D cos θ wide to the beam in its tilt direction, so a 1\" flat at 45° is usually the limiting aperture, not the OAP.",
+          "Blue: power that gets through. Orange: peak intensity at the tip for a fixed input power. A larger beam gives a higher NA, so a little clipping can still raise it, up to the optimum reported below."],
+  controls: [
+    { type: "slider", key: "d", label: "beam 1/e² diameter (mm)", min: 1, max: 50, step: 0.05, value: D.dLaser * D.f2 / D.f1 },
+    { type: "slider", key: "aoi", label: "angle of incidence on the flat (°)", min: 0, max: 70, step: 1, value: 45 },
+    { type: "choice", key: "df", label: "flat diameter (mm)", options: [12.7, 25.4, 50.8], value: D.dFlat },
+    { type: "choice", key: "dO", label: "OAP diameter (mm)", options: [12.7, 25.4, 50.8], value: D.dOAP },
+    { type: "slider", key: "ca", label: "clear aperture / diameter", min: 0.8, max: 1, step: 0.01, value: D.caFrac },
+  ],
+  outputs: [{ name: "view", type: "canvas" }, { name: "tab", type: "html" }, { type: "break" }, { name: "plot", type: "canvas" }],
+  render(v, el) {
+    const w = v.d / 2, c = Math.cos(v.aoi * DEG), a = v.ca * v.df / 2 * c, b = v.ca * v.df / 2, rho = v.ca * v.dO / 2;
+    const tF = tAperture(w, a, b, 1e6), tO = tCircle(2 * rho, w), tB = tAperture(w, a, b, rho);
+    const cv = clipCurves(a, b, rho), iBest = cv.ff.indexOf(Math.max.apply(null, cv.ff));
+    let d99 = null; cv.ds.forEach((d, i) => { if (cv.tt[i] >= 99) d99 = d; });
+    const lim = 0.6 * Math.max(v.df, v.dO, 1.6 * v.d);
+    sketch(el.view, 300, 300, [-lim, lim, -lim, lim], "Apertures as the beam sees them", g => {
+      g.ellipse(0, 0, v.df / 2 * c, v.df / 2, "#9aa0a8", null, [4, 4]);
+      g.ellipse(0, 0, a, b, "#6b7078", "#ebedf0");
+      g.ellipse(0, 0, rho, rho, COL.blue, null, [7, 4], 1.5);
+      g.ellipse(0, 0, w, w, COL.orange, "rgba(230,128,25,0.33)", null, 2);
+      g.ellipse(0, 0, 1.5 * w, 1.5 * w, COL.orange, null, [5, 4]);
+      g.line([[-lim * 0.9, -lim * 0.9], [-lim * 0.9 + 10, -lim * 0.9]], "#333", 2);
+      g.text("10 mm", -lim * 0.9 + 5, -lim * 0.9, { dy: -9, size: 10.5, color: "#555" });
+      g.text("↔ flat's tilt direction", lim * 0.35, -lim * 0.9, { size: 10.5, color: "#555" });
+    });
+    el.tab.innerHTML = table([
+      ["footprint on the flat", fmt(v.d, 2) + " × " + fmt(v.d / c, 2) + " mm"],
+      ["flat clear aperture seen by the beam", fmt(2 * a, 2) + " × " + fmt(2 * b, 2) + " mm"],
+      ["power through the flat", fmt(100 * tF, 2) + " %"],
+      ["power through the OAP", fmt(100 * tO, 2) + " %"],
+      ["flat + OAP together", fmt(100 * tB, 2) + " %", "hi"],
+      ["largest beam with ≤ 1 % loss", d99 === null ? "–" : "≈ " + fmt(d99, 1) + " mm"],
+      ["beam giving the highest tip intensity", "≈ " + fmt(cv.ds[iBest], 1) + " mm"],
+    ]) + '<div class="note">grey: flat clear aperture (dashed: full face) · blue dashed: OAP clear aperture · orange: beam 1/e² (solid) and 1.5× that radius = 99 % of the power (dashed)</div>';
+    linePlot(el.plot, {
+      w: 560, h: 270, xlim: [0, cv.ds[cv.ds.length - 1]], ylim: [0, 102],
+      series: [{ x: cv.ds, y: cv.tt, color: COL.blue }, { x: cv.ds, y: cv.ff, color: COL.orange }],
+      vlines: [{ x: v.d }], xlabel: "beam 1/e² diameter (mm)", ylabel: "%", legendBottom: true,
+      legend: [{ label: "power through flat + OAP", color: COL.blue }, { label: "peak intensity at tip (% of best)", color: COL.orange }],
+    });
+  },
+});
+
+function drawTelescope(cTop, cSide, t1, t2, len, crossed) {
+  const p2 = [-len * Math.cos(2 * t1), len * Math.sin(2 * t1)], d1 = norm2(p2), n1 = norm2([d1[0] - 1, d1[1]]);
+  let dOut, n2;
+  if (crossed) { dOut = [-d1[0], -d1[1]]; n2 = dOut; }
+  else { dOut = [Math.cos(2 * (t2 - t1)), Math.sin(2 * (t2 - t1))]; n2 = norm2([dOut[0] - d1[0], dOut[1] - d1[1]]); }
+  const inStart = [-1.1 * len, 0], outEnd = [p2[0] + 1.35 * len * dOut[0], p2[1] + 1.35 * len * dOut[1]];
+  sketch(cTop, 380, 230, bboxOf([inStart, [0, 0], p2, outEnd], 30, 40), "Top view (blue: in, orange: out)", g => {
+    g.line([inStart, [0, 0], p2], COL.blue, 2.2);
+    g.line([p2, outEnd], COL.orange, 2.2, crossed ? [8, 5] : []);
+    mirrorSeg(g, [0, 0], n1, 12.7); mirrorSeg(g, p2, n2, 12.7);
+    g.text("SM1", 0, -24, { bold: true }); g.text("SM2", p2[0], p2[1] + 24, { bold: true });
+    g.line([[p2[0], 0], p2], "#999", 1, [3, 3]); g.text(fmt(p2[1], 1) + " mm", p2[0], p2[1] / 2, { align: "left", dx: 6, size: 11, color: "#555" });
+  });
+  cSide.style.display = crossed ? "" : "none";
+  if (!crossed) return;
+  const outS = [1.35 * len * Math.cos(2 * t2), 1.35 * len * Math.sin(2 * t2)], h = len * Math.tan(2 * t2);
+  sketch(cSide, 380, 230, bboxOf([[0, 0], [len, 0], outS], 30, 40), "Side view (SM2 tilted up)", g => {
+    g.line([[len, 0], [0, 0]], COL.blue, 2.2);
+    g.line([[0, 0], outS], COL.orange, 2.2, [8, 5]);
+    mirrorSeg(g, [0, 0], norm2([Math.cos(2 * t2) + 1, Math.sin(2 * t2)]), 12.7); mirrorSeg(g, [len, 0], [-1, 0], 12.7);
+    g.text("SM2", 0, -24, { bold: true }); g.text("SM1", len, -24, { bold: true });
+    g.line([[len, 0], [len, h]], "#999", 1, [3, 3]); g.text(fmt(h, 1) + " mm", len, h / 2, { align: "left", dx: 6, size: 11, color: "#555" });
+  });
+}
+
+/** beam size after the telescope in both planes, and cross-sections looking along the beam */
+function drawTeleBeam(cvEnv, cvSpots, to, v, lamMM, wOut) {
+  const L = 1000 * v.zScr, zmax = 1.1 * L;
+  const wH = z => wOfQ(qProp(to.qH, z), lamMM), wV = z => wOfQ(qProp(to.qV, z), lamMM);
+  const zz = range(0, zmax, zmax / 300), dH = zz.map(z => 2 * wH(z)), dV = zz.map(z => 2 * wV(z));
+  const cells = [0, 0.25, 0.5, 0.75, 1].map(f => f * L);
+  linePlot(cvEnv, {
+    w: 460, h: 270, xlim: [0, zmax / 1000], ylim: [0, 1.15 * Math.max(Math.max.apply(null, dH), Math.max.apply(null, dV), 2 * wOut)],
+    xlabel: "distance after SM2 (m)", ylabel: "1/e² beam diameter (mm)", title: "Beam size after the telescope, both planes",
+    lines: cells.map(z => ({ pts: [[z / 1000, 0], [z / 1000, 1e6]], color: "#d5d8dd", width: 1 })),
+    series: [{ x: zz.map(z => z / 1000), y: dH, color: COL.blue, width: 2.2 }, { x: zz.map(z => z / 1000), y: dV, color: COL.orange, width: 2.2, dash: [6, 4] }],
+    legend: [{ label: "horizontal", color: COL.blue }, { label: "vertical", color: COL.orange, dash: [6, 4] }], legendBottom: true, legendLeft: true,
+  });
+  // the spot at the tip: carry both planes to the OAP (LAYOUT distances) and find the plane of highest peak intensity
+  const zOAP = Math.hypot(LAYOUT.sm1ToSM2, LAYOUT.rise) + LAYOUT.after.reduce((a, r) => a + r[1], 0) + LAYOUT.lastToOAP;
+  const qHf = qLens(qProp(to.qH, zOAP), D.rfl), qVf = qLens(qProp(to.qV, zOAP), D.rfl);
+  let best = { z: 0, wh: 1, wv: 1, pk: 0 };
+  range(Math.min(-qHf.re, -qVf.re) - 2, Math.max(-qHf.re, -qVf.re) + 2, 0.001).forEach(z => {
+    const wh = wOfQ(qProp(qHf, z), lamMM), wv = wOfQ(qProp(qVf, z), lamMM);
+    if (1 / (wh * wv) > best.pk) best = { z: z, wh: wh, wv: wv, pk: 1 / (wh * wv) };
+  });
+  const w0i = lamMM * D.rfl / (PI * wOut);
+  const spots = cells.map(z => ({ wh: wH(z), wv: wV(z), top: fmt(z / 1000, 2) + " m", bot: fmt(2 * wH(z), 1) + " × " + fmt(2 * wV(z), 1) + " mm" }));
+  spots.push({ wh: 1000 * best.wh, wv: 1000 * best.wv, top: "at the tip", bot: fmt(2000 * best.wh, 0) + " × " + fmt(2000 * best.wv, 0) + " µm", tip: true,
+               note: "peak " + fmt(100 * w0i * w0i / (best.wh * best.wv), 0) + " % of ideal" });
+  // draw
+  const S = 86, cw = 106, W = 6 * cw + 20, H = 196, ctx = setupCanvas(cvSpots, W, H);
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#222"; ctx.font = "600 12.5px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText("Cross-section looking along the beam (horizontal → , vertical ↑)", W / 2, 14);
+  const rMax = Math.max.apply(null, spots.slice(0, 5).map(p => Math.max(p.wh, p.wv)).concat([wOut]));
+  spots.forEach((p, k) => {
+    const x0 = 10 + k * cw + (cw - S) / 2, y0 = 44, half = p.tip ? 1.25 * Math.max(p.wh, p.wv) : 1.25 * rMax;   // half-width shown
+    const npx = 64, cell = 2 * half / npx, wh = Math.max(p.wh, 0.8 * cell), wv = Math.max(p.wv, 0.8 * cell);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(heatImage(npx, npx, (i, j) => { const x = (i + 0.5) * cell - half, y = half - (j + 0.5) * cell; return Math.exp(-2 * (x * x / (wh * wh) + y * y / (wv * wv))); }), x0, y0, S, S);
+    if (!p.tip) { ctx.beginPath(); ctx.arc(x0 + S / 2, y0 + S / 2, wOut / half * S / 2, 0, 2 * PI); ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); }
+    else { ctx.fillStyle = "#ddd"; ctx.fillRect(x0 - (cw - S) / 2 - 1, y0 - 18, 1, S + 54); }
+    ctx.font = "600 11.5px sans-serif"; ctx.fillStyle = "#222"; ctx.textBaseline = "middle"; ctx.fillText(p.top, x0 + S / 2 + (p.tip ? 4 : 0), y0 - 10);
+    ctx.font = "11px sans-serif"; ctx.fillStyle = "#444"; ctx.fillText(p.bot, x0 + S / 2 + (p.tip ? 4 : 0), y0 + S + 13);
+    if (p.note) ctx.fillText(p.note, x0 + S / 2 + 4, y0 + S + 28);
+  });
+  ctx.font = "11px sans-serif"; ctx.fillStyle = "#777"; ctx.textAlign = "left";
+  ctx.fillText("Dashed circle: ideal collimated output. Same scale in the first five; the tip spot has its own scale.", 10, H - 12);
+}
+
+panel({
+  id: "tele", nav: "Telescope (astigmatism)", group: "Beam delivery",
+  title: "Astigmatism-compensated two-mirror telescope",
+  intro: ["SM1 is tilted sideways and SM2 up or down. A spherical mirror used at angle θ focuses at f cos θ in its tilt plane and at f / cos θ in the other plane. With the tilts in perpendicular planes the two errors cancel when f1 (sec θ1 − cos θ1) = f2 (sec θ2 − cos θ2), i.e. θ2 ≈ θ1 √(f1/f2) (Gómez-Vieyra et al., Opt. Express 17, 18906 (2009)).",
+          "Set the angles by measuring offsets: SM2 sits (f1+f2) sin 2θ1 to the side of the input beam, and the output passes (f1+f2) tan 2θ2 above SM1. Δd is the stage travel between the two line foci you see when you scan the mirror spacing.",
+          "The cross-sections below follow both planes after SM2. Drag the spacing error to mimic scanning the stage: with astigmatism the far spot goes from one ellipse, through round, to the crossed ellipse, and the two line foci are Δd apart in spacing."],
+  controls: [
+    { type: "slider", key: "fa", label: "f1, first mirror (mm)", min: 25, max: 500, step: 1, value: D.f1 },
+    { type: "slider", key: "fb", label: "f2, second mirror (mm)", min: 25, max: 500, step: 1, value: D.f2 },
+    { type: "slider", key: "din", label: "laser 1/e² diameter (mm)", min: 0.5, max: 20, step: 0.1, value: D.dLaser },
+    { type: "slider", key: "nu", label: "wavenumber (cm⁻¹)", min: 500, max: 4000, step: 1, value: D.nu0 },
+    { type: "sep" },
+    { type: "slider", key: "th1", label: "SM1 angle of incidence (°)", min: 0, max: 15, step: 0.01, value: D.theta1Deg },
+    { type: "slider", key: "th2", label: "SM2 angle of incidence (°)", min: 0, max: 15, step: 0.01, value: +(theta2Ideal(D.f1, D.f2, D.theta1Deg * DEG) / DEG).toFixed(2) },
+    { type: "check", key: "crossed", label: "SM2 tilted in the perpendicular plane", value: true },
+    { type: "button", label: "Set SM2 to the compensating angle", action: (v, set) => set("th2", +(theta2Ideal(v.fa, v.fb, v.th1 * DEG) / DEG).toFixed(2)) },
+    { type: "sep" },
+    { type: "slider", key: "sp", label: "spacing error from f1 + f2 (mm), + = too far apart", min: -10, max: 10, step: 0.01, value: 0 },
+    { type: "slider", key: "zScr", label: "look out to (m after SM2)", min: 0.5, max: 15, step: 0.1, value: 7 },
+  ],
+  outputs: [{ name: "top", type: "canvas" }, { name: "side", type: "canvas" }, { type: "break" }, { name: "spots", type: "canvas" }, { name: "env", type: "canvas" },
+            { type: "break" }, { name: "tab", type: "html" }, { name: "plot", type: "canvas" }],
+  render(v, el) {
+    const lamMM = lam(v.nu), t1 = v.th1 * DEG, t2 = v.th2 * DEG, m = v.fb / v.fa, len = v.fa + v.fb, wIn = v.din / 2, wOut = m * wIn;
+    const t2i = theta2Ideal(v.fa, v.fb, t1), dd = astig(v.fa, v.fb, t1, t2, v.crossed);
+    const s = strehlAstig(dd, wOut, v.fb, lamMM), asp = aspectAstig(dd, wOut, v.fb, lamMM);
+    const off = len * Math.sin(2 * t1), p2 = [-len * Math.cos(2 * t1), len * Math.sin(2 * t1)];
+    const dOut = [Math.cos(2 * (t2 - t1)), Math.sin(2 * (t2 - t1))];
+    const pass = v.crossed ? len * Math.tan(2 * t2) : Math.abs(dOut[0] * p2[1] - dOut[1] * p2[0]);
+    drawTelescope(el.top, el.side, t1, t2, len, v.crossed);
+    drawTeleBeam(el.env, el.spots, teleOut(v.fa, v.fb, t1, t2, v.crossed, v.sp, wIn, lamMM), v, lamMM, wOut);
+    const dColH = v.fa * Math.cos(t1) + (v.crossed ? v.fb / Math.cos(t2) : v.fb * Math.cos(t2)) - len;
+    const dColV = v.fa / Math.cos(t1) + (v.crossed ? v.fb * Math.cos(t2) : v.fb / Math.cos(t2)) - len;
+    el.tab.innerHTML = table([
+      ["magnification f2/f1", fmt(m, 3)],
+      ["beam leaving the telescope (1/e²)", fmt(2 * wOut, 2) + " mm"],
+      ["mirror spacing f1 + f2", fmt(len, 1) + " mm"],
+      ["SM2 angle that cancels the astigmatism (crossed)", fmt(t2i / DEG, 2) + "°"],
+      ["SM2 centre sideways from the input beam", fmt(off, 1) + " mm"],
+      [v.crossed ? "output beam height above SM1 centre" : "output beam distance from SM1 centre", fmt(pass, 1) + " mm"],
+      ["beam edge (1.5 w) to SM2 / SM1 centre", fmt(off - 1.5 * wIn, 1) + " / " + fmt(pass - 1.5 * wOut, 1) + " mm (must exceed the mount half-width)"],
+      ["astigmatism Δd (stage travel between H and V foci)", fmt(dd, 3) + " mm"],
+      ["spacing error that collimates H / V", fmt(dColH, 2) + " / " + fmt(dColV, 2) + " mm"],
+      ["aspect ratio of the line foci", fmt(asp, 2)],
+      ["peak intensity at the tip vs. a perfect beam", fmt(100 * s, 1) + " %", "hi"],
+      ["intermediate focus (1/e² diameter)", fmt(2000 * lamMM * v.fa / (PI * wIn), 0) + " µm"],
+    ]);
+    const xs = range(0, 15, 0.05);
+    linePlot(el.plot, {
+      w: 460, h: 270, xlim: [0, 15], ylim: [0, 102], xlabel: "SM2 angle of incidence (°)", ylabel: "peak at tip (%)",
+      series: [{ x: xs, y: xs.map(x => 100 * strehlAstig(astig(v.fa, v.fb, t1, x * DEG, true), wOut, v.fb, lamMM)), color: COL.orange },
+               { x: xs, y: xs.map(x => 100 * strehlAstig(astig(v.fa, v.fb, t1, x * DEG, false), wOut, v.fb, lamMM)), color: COL.gray }],
+      vlines: [{ x: t2i / DEG, color: "#aaa", dash: [4, 4], width: 1 }], points: [{ x: v.th2, y: 100 * s }],
+      legend: [{ label: "tilt planes crossed", color: COL.orange }, { label: "same plane", color: COL.gray }], legendBottom: true,
+    });
+  },
+});
+
+panel({
+  id: "iris", nav: "Beam size from an iris", group: "Beam delivery",
+  title: "Beam size from an iris reading",
+  intro: ["Close an iris to a known diameter and compare the power through it with the open power. For a centred Gaussian, T = 1 − exp(−D²/2w²).",
+          "An iris closed onto a hex key opens to between the key's across-flats size and about 1.15× that (across the corners)."],
+  controls: [
+    { type: "slider", key: "pIris", label: "power through the iris (mW)", min: 0.01, max: 50, step: 0.01, value: 3.4 },
+    { type: "slider", key: "pOpen", label: "power with the iris open (mW)", min: 0.01, max: 50, step: 0.01, value: 4.7 },
+    { type: "slider", key: "dIris", label: "iris diameter (mm)", min: 0.5, max: 25, step: 0.01, value: 6.85 },
+  ],
+  outputs: [{ name: "tab", type: "html" }, { type: "break" }, { name: "plot", type: "canvas" }],
+  render(v, el) {
+    const t = v.pIris / v.pOpen;
+    if (!(t > 0 && t < 1)) { el.tab.innerHTML = "The power through the iris must be between 0 and the open power."; return; }
+    const k = -Math.log(1 - t), f = Math.sqrt(2 / k), dB = v.dIris * f;
+    el.tab.innerHTML = table([["transmission", fmt(100 * t, 1) + " %"], ["beam 1/e² diameter", fmt(f, 3) + " × iris diameter = " + fmt(dB, 2) + " mm", "hi"]]);
+    const ds = range(0.25 * v.dIris, 4 * v.dIris, v.dIris / 100);
+    linePlot(el.plot, {
+      w: 520, h: 250, ylim: [0, 102], xlabel: "beam 1/e² diameter (mm)", ylabel: "through this iris (%)",
+      series: [{ x: ds, y: ds.map(d => 100 * tCircle(v.dIris, d / 2)), color: COL.blue }],
+      lines: [{ pts: [[ds[0], 100 * t], [dB, 100 * t], [dB, 0]], color: COL.orange, dash: [5, 4] }], points: [{ x: dB, y: 100 * t }],
+    });
+  },
+});
+
+panel({
+  id: "coll", nav: "Collimation (two irises)", group: "Beam delivery",
+  title: "Beam after the telescope versus mirror spacing error",
+  intro: ["The equal-power two-iris test is symmetric: a beam that comes to a focus halfway between the irises passes it exactly like a collimated beam. Slide the spacing error until the predicted iris readings match what you measure; the panel then tells you which way and how far to move SM1.",
+          "Positive spacing error = mirrors too far apart = converging beam. Black bars: iris positions (first, midpoint, second). Red dot: the waist."],
+  controls: [
+    { type: "slider", key: "dd", label: "spacing error (mm), + = mirrors too far apart", min: -10, max: 10, step: 0.01, value: 0 },
+    { type: "slider", key: "dOut", label: "beam leaving the telescope, 1/e² (mm)", min: 2, max: 25, step: 0.05, value: D.dLaser * D.f2 / D.f1 },
+    { type: "slider", key: "fb", label: "f2 (mm)", min: 25, max: 500, step: 1, value: D.f2 },
+    { type: "slider", key: "nu", label: "wavenumber (cm⁻¹)", min: 500, max: 4000, step: 1, value: D.nu0 },
+    { type: "sep" },
+    { type: "slider", key: "a1", label: "SM2 to first iris (m)", min: 0, max: 10, step: 0.05, value: 1 },
+    { type: "slider", key: "sep", label: "iris separation (m)", min: 0.5, max: 15, step: 0.05, value: 7 },
+    { type: "slider", key: "dIris", label: "iris diameter (mm)", min: 0.5, max: 25, step: 0.05, value: 7.4 },
+    { type: "slider", key: "pOpen", label: "power with the iris open (mW)", min: 0.01, max: 100, step: 0.01, value: 4.7 },
+  ],
+  outputs: [{ name: "plot", type: "canvas" }, { type: "break" }, { name: "irises", type: "html" }, { name: "tab", type: "html" }],
+  render(v, el) {
+    const lamMM = lam(v.nu), wOut = v.dOut / 2, wz = z => wProp(z, wOut, v.dd, v.fb, lamMM);
+    const q0 = qOut(wOut, v.dd, v.fb, lamMM), zw = -q0.re, wWaist = Math.sqrt(lamMM * q0.im / PI);
+    const z1 = 1000 * v.a1, z2 = 1000 * (v.a1 + v.sep), zm = (z1 + z2) / 2, zmax = 1.15 * z2, zs = [z1, zm, z2];
+    const ymax = 1.25 * Math.max(wz(0), wz(zmax), wz(z1), v.dIris / 2);
+    const zz = range(0, zmax / 1000, zmax / 1000 / 400), up = zz.map(z => wz(1000 * z)), dn = up.map(x => -x);
+    const segs = []; zs.forEach(z => { segs.push({ pts: [[z / 1000, v.dIris / 2], [z / 1000, ymax]], color: "#111", width: 4 }); segs.push({ pts: [[z / 1000, -v.dIris / 2], [z / 1000, -ymax]], color: "#111", width: 4 }); });
+    linePlot(el.plot, {
+      w: 620, h: 290, xlim: [0, zmax / 1000], ylim: [-ymax, ymax], xlabel: "distance after SM2 (m)", ylabel: "beam radius, 1/e² (mm)",
+      polys: [{ x: zz.concat(zz.slice().reverse()), y: up.concat(dn.slice().reverse()), color: "rgba(230,128,25,0.15)" }],
+      series: [{ x: zz, y: up, color: COL.orange, width: 2.2 }, { x: zz, y: dn, color: COL.orange, width: 2.2 }],
+      lines: segs, points: zw > 1 && zw < zmax ? [{ x: zw / 1000, y: 0 }] : [],
+    });
+    el.irises.innerHTML = gridTable(["", "beam (1/e²)", "through iris", "power"],
+      ["iris 1", "midpoint", "iris 2"].map((n, i) => { const w = wz(zs[i]), T = tCircle(v.dIris, w); return [n, fmt(2 * w, 2) + " mm", fmt(100 * T, 1) + " %", fmt(v.pOpen * T, 2) + " mW"]; }));
+    const move = v.dd > 0.005 ? "move SM1 toward SM2 by " + fmt(v.dd, 2) + " mm" : v.dd < -0.005 ? "move SM1 away from SM2 by " + fmt(-v.dd, 2) + " mm" : "already collimated";
+    el.tab.innerHTML = table([
+      ["wavefront radius leaving SM2", v.dd === 0 ? "∞ (collimated)" : fmt(v.fb * v.fb / v.dd / 1000, 2) + " m (" + (v.dd > 0 ? "converging" : "diverging") + ")"],
+      ["waist", zw > 1 ? fmt(zw / 1000, 2) + " m after SM2, 1/e² diameter " + fmt(2 * wWaist, 2) + " mm" : "at or before SM2"],
+      ["spacing error that gives the smallest spot on iris 2", fmt(v.fb * v.fb / z2, 2) + " mm"],
+      ["to collimate", move, "hi"],
+    ]);
+  },
+});
+
+function drawOAP(cv, rf, w, dO) {
+  const p = rf / 2, surf = y => [y, y * y / (4 * p)], yLo = rf - dO / 2, yHi = rf + dO / 2, top = surf(yHi)[1] + 0.6 * rf;
+  const x0 = Math.min(0, yLo);
+  sketch(cv, 320, 320, [x0 - 0.25 * rf, yHi + 0.25 * rf, -0.1 * rf, top + 0.05 * rf], "OAP (side view of the off-axis plane)", g => {
+    g.line(range(x0, yHi, (yHi - x0) / 60).map(surf), "#ccc", 1, [4, 4]); g.line([[0, 0], [0, top]], "#ccc", 1, [4, 4]);
+    g.poly([[rf - w, top], [rf + w, top], surf(rf + w), surf(rf - w)], "rgba(230,128,25,0.25)");
+    g.poly(range(rf - w, rf + w, w / 10).map(surf).concat([[0, p]]), "rgba(230,128,25,0.25)");
+    g.line([[rf, top], surf(rf), [0, p]], COL.orange, 1.3);
+    g.line(range(yLo, yHi, dO / 40).map(surf), "#444", 5);
+    g.dot(0, p, 4, COL.red); g.text("focus", 0, p, { dx: 22, dy: -12, size: 11 });
+    g.text("OAP", yHi, surf(yHi)[1], { dx: -22, bold: true, size: 11 }); g.text("parent axis", 0, top, { dx: 6, dy: 8, size: 10, color: "#888", align: "left" });
+  });
+}
+
+panel({
+  id: "oap", nav: "OAP focus, NA, power", group: "Beam delivery",
+  title: "OAP focus, NA and power at the tip",
+  intro: ["Paraxial Gaussian focusing by a 90° OAP, whose effective focal length is the reflected focal length (RFL). The spot-size formulas are good to an NA of about 0.4; beyond that the real spot is somewhat larger. In the plane of the off-axis angle the focusing cone is lopsided, because the inner edge of the mirror is closer to the focus. Clipping uses a 45° flat and the OAP, as in the clipping panel."],
+  controls: [
+    { type: "slider", key: "dB", label: "beam 1/e² diameter at the OAP (mm)", min: 1, max: 40, step: 0.05, value: D.dLaser * D.f2 / D.f1 },
+    { type: "slider", key: "rf", label: "OAP reflected focal length (mm)", min: 5, max: 200, step: 0.1, value: D.rfl },
+    { type: "slider", key: "nu", label: "wavenumber (cm⁻¹)", min: 400, max: 4000, step: 1, value: D.nu0 },
+    { type: "sep" },
+    { type: "slider", key: "pw", label: "power before the telescope (mW)", min: 0, max: 100, step: 0.01, value: D.pDFG },
+    { type: "slider", key: "rm", label: "reflectance per mirror", min: 0.8, max: 1, step: 0.001, value: D.rMirror },
+    { type: "slider", key: "nm", label: "number of mirrors", min: 0, max: 15, step: 1, value: D.nMirrors },
+    { type: "choice", key: "df", label: "45° flat diameter (mm)", options: [12.7, 25.4, 50.8], value: D.dFlat },
+    { type: "choice", key: "dO", label: "OAP diameter (mm)", options: [12.7, 25.4, 50.8], value: D.dOAP },
+    { type: "slider", key: "ca", label: "clear aperture / diameter", min: 0.8, max: 1, step: 0.01, value: D.caFrac },
+  ],
+  outputs: [{ name: "view", type: "canvas" }, { name: "tab", type: "html" }],
+  render(v, el) {
+    const lamMM = lam(v.nu), w = v.dB / 2, w0 = lamMM * v.rf / (PI * w), zR = PI * w0 * w0 / lamMM;
+    const thS = Math.atan(w / v.rf), thOut = 2 * Math.atan((v.rf + w) / v.rf) - PI / 2, thIn = PI / 2 - 2 * Math.atan((v.rf - w) / v.rf);
+    const tClip = tAperture(w, v.ca * v.df / 2 * Math.cos(45 * DEG), v.ca * v.df / 2, v.ca * v.dO / 2);
+    const pTip = v.pw * Math.pow(v.rm, v.nm) * tClip, i0 = 2 * (pTip / 1000) / (PI * Math.pow(w0 / 10, 2));
+    drawOAP(el.view, v.rf, w, v.dO);
+    el.tab.innerHTML = table([
+      ["wavelength", fmt(1000 * lamMM, 2) + " µm"],
+      ["parent focal length (RFL/2)", fmt(v.rf / 2, 2) + " mm"],
+      ["NA at the 1/e² edge", fmt(Math.sin(thS), 3), "hi"],
+      ["cone half-angle, perpendicular plane", fmt(thS / DEG, 1) + "°"],
+      ["cone half-angles in the OAP plane (outer / inner edge)", fmt(thOut / DEG, 1) + "° / " + fmt(thIn / DEG, 1) + "°"],
+      ["focal spot, 1/e² diameter", fmt(2000 * w0, 1) + " µm", "hi"],
+      ["focal spot, FWHM", fmt(1000 * Math.sqrt(2 * Math.LN2) * w0, 1) + " µm"],
+      ["depth of focus (2 × Rayleigh range)", fmt(2000 * zR, 0) + " µm"],
+      ["clipping on the 45° flat + OAP", fmt(100 * (1 - tClip), 2) + " % lost"],
+      ["power at the tip", fmt(pTip, 2) + " mW", "hi"],
+      ["peak intensity (ideal Gaussian focus, average power)", sig(i0, 3) + " W/cm²"],
+    ]);
+  },
+});
+
+panel({
+  id: "pol", nav: "Polarization at a fold", group: "Beam delivery",
+  title: "Polarization rotation at a flat that levels and turns the beam",
+  intro: ["With the crossed telescope the output rises at 2θ2. A single flat that both levels it and turns it sideways has a tilted plane of incidence, which rotates linear polarization. A flat tilted only up or down (turn near ±180°, sending the beam back level) leaves it unchanged."],
+  controls: [
+    { type: "slider", key: "elev", label: "beam elevation arriving at the flat (°)", min: 0, max: 30, step: 0.01, value: +(2 * theta2Ideal(D.f1, D.f2, D.theta1Deg * DEG) / DEG).toFixed(2) },
+    { type: "slider", key: "turn", label: "horizontal turn made by the flat (°)", min: -179, max: 179, step: 1, value: 90 },
+    { type: "slider", key: "psi", label: "input polarization from vertical (°)", min: 0, max: 90, step: 1, value: 0 },
+    { type: "slider", key: "db", label: "beam 1/e² diameter (mm)", min: 1, max: 30, step: 0.05, value: D.dLaser * D.f2 / D.f1 },
+    { type: "choice", key: "df", label: "flat diameter (mm)", options: [12.7, 25.4, 50.8], value: 25.4 },
+  ],
+  outputs: [{ name: "tab", type: "html" }],
+  render(v, el) {
+    const r = polOut(v.elev * DEG, v.turn * DEG, v.psi * DEG), rot = wrap90(r.angle / DEG - v.psi);
+    el.tab.innerHTML = table([
+      ["angle of incidence on the flat", fmt(r.aoi / DEG, 1) + "°"],
+      ["flat as seen by the beam", fmt(v.df * Math.cos(r.aoi), 1) + " × " + fmt(v.df, 1) + " mm"],
+      ["power through that flat", fmt(100 * tAperture(v.db / 2, v.df / 2 * Math.cos(r.aoi), v.df / 2, 1e6), 1) + " %"],
+      ["polarization rotation", fmt(rot, 1) + "°", "hi"],
+      ["power left in the intended polarization", fmt(100 * Math.pow(Math.cos(rot * DEG), 2), 1) + " %"],
+    ]);
+  },
+});
+
+panel({
+  id: "path", nav: "Full beam path", group: "Beam delivery",
+  title: "The full beam path, DFG to tip",
+  intro: ["Traces the Gaussian beam from the DFG output to the OAP focus, separately in the horizontal and vertical planes, so the telescope's astigmatism (and its cancellation) shows up as the two curves separating or overlapping. SM1/SM2 angles come from the measured offsets; clipping assumes the beam is centred on every optic. Your folds after the telescope all clip the same (horizontal) edges, so the real total loss is closer to the worst single optic than to the product of all of them.",
+          "To change the optics or distances, use Edit the beam path (button at the bottom of the controls). Use the input-curvature slider to match your source: adjust it until \"spacing that collimates\" agrees with the SM1–SM2 spacing you found experimentally."],
+  controls: [
+    { type: "slider", key: "din", label: "beam at the DFG output, 1/e² (mm)", min: 2, max: 15, step: 0.1, value: D.dLaser },
+    { type: "slider", key: "curv", label: "wavefront curvature at the DFG output (1/m), + = diverging", min: -2, max: 2, step: 0.005, value: 0 },
+    { type: "slider", key: "nu", label: "wavenumber (cm⁻¹)", min: 1000, max: 2500, step: 1, value: D.nu0 },
+    { type: "sep" },
+    { type: "slider", key: "fa", label: "SM1 focal length (mm)", min: 25, max: 500, step: 1, value: D.f1 },
+    { type: "slider", key: "fb", label: "SM2 focal length (mm)", min: 25, max: 500, step: 1, value: D.f2 },
+    { type: "slider", key: "d12", label: "SM1–SM2 spacing (mm)", min: 100, max: 800, step: 0.1, value: LAYOUT.sm1ToSM2 },
+    { type: "slider", key: "off", label: "SM2 sideways from the M2→SM1 beam (mm)", min: 0, max: 100, step: 0.5, value: LAYOUT.side },
+    { type: "slider", key: "rise", label: "M3 height above SM1 (mm)", min: 0, max: 100, step: 0.5, value: LAYOUT.rise },
+    { type: "sep" },
+    { type: "slider", key: "aoiLast", label: "angle of incidence on the last flat (°)", min: 10, max: 70, step: 1, value: LAYOUT.after[LAYOUT.after.length - 1][3] },
+    { type: "slider", key: "rf", label: "OAP reflected focal length (mm)", min: 5, max: 200, step: 0.1, value: D.rfl },
+    { type: "slider", key: "ca", label: "clear aperture / diameter", min: 0.8, max: 1, step: 0.01, value: D.caFrac },
+    { type: "sep" },
+    { type: "button", label: "Edit the beam path (optics and distances)", action: () => showPanel("layout") },
+  ],
+  outputs: [{ name: "plot", type: "canvas" }, { type: "break" }, { name: "optics", type: "html" }, { name: "tab", type: "html" }],
+  render(v, el) {
+    const lamMM = lam(v.nu), q0 = qFrom(v.curv / 1000, v.din / 2, lamMM);
+    const E = buildPath(LAYOUT, v.fa, v.fb, v.d12, v.off, v.rise, v.aoiLast, v.rf), tr = traceBeam(E, q0, lamMM), at = tr.at;
+    const clips = at.map(r => clipAt(r, v.ca)), apert = at.map(r => v.ca * r.diam * Math.cos(r.aoi));
+    const ymax = 1.3 * Math.max(Math.max.apply(null, tr.curve.dH), Math.max.apply(null, tr.curve.dV), Math.max.apply(null, apert));
+    // collimation: spacing that would collimate each plane, and wavefront radius after SM2
+    const iS = at.findIndex(r => r.name === "SM1"), S1 = at[iS], S2 = E[iS + 1];
+    const qAH = qLens(S1.qH, S1.fH), qAV = qLens(S1.qV, S1.fV);
+    const dStarH = -qAH.re + S2.fH, dStarV = -qAV.re + S2.fV;
+    const qBH = qLens(at[iS + 1].qH, S2.fH), qBV = qLens(at[iS + 1].qV, S2.fV);
+    const radOf = q => { const x = cinv(q).re; return Math.abs(x) < 1e-12 ? Infinity : 1 / x; };
+    const zH = -tr.qH.re, zV = -tr.qV.re, w0H = Math.sqrt(lamMM * tr.qH.im / PI), w0V = Math.sqrt(lamMM * tr.qV.im / PI);
+    const zRf = PI * Math.pow((w0H + w0V) / 2, 2) / lamMM, wOap = (at[at.length - 1].dH + at[at.length - 1].dV) / 4;
+    let worst = 0; clips.forEach((c, i) => { if (c < clips[worst]) worst = i; });
+    const prod = clips.reduce((a, b) => a * b, 1);
+    linePlot(el.plot, {
+      w: 700, h: 320, xlim: [0, 1.02 * at[at.length - 1].z], ylim: [0, ymax], xlabel: "path length from the DFG output (mm)", ylabel: "1/e² beam diameter (mm)",
+      title: "Beam size along the path (red dots: usable width of each optic in its tilt direction)",
+      lines: at.map(r => ({ pts: [[r.z, 0], [r.z, ymax]], color: "#d5d8dd", width: 1 })),
+      series: [{ x: tr.curve.z, y: tr.curve.dH, color: COL.blue, width: 2.2 }, { x: tr.curve.z, y: tr.curve.dV, color: COL.orange, width: 2.2, dash: [6, 4] }],
+      points: at.map((r, i) => ({ x: r.z, y: apert[i], color: COL.red, r: 4 })),
+      texts: at.map((r, i) => ({ x: r.z, y: ymax * (0.96 - 0.06 * (i % 3)), text: r.name, size: 10 })),
+      legend: [{ label: "horizontal", color: COL.blue }, { label: "vertical", color: COL.orange, dash: [6, 4] }], legendBottom: true, legendLeft: true,
+    });
+    el.optics.innerHTML = gridTable(["optic", "position (mm)", "angle (°)", "beam H × V (mm)", "usable width (mm)", "clipped"],
+      at.map((r, i) => [r.name, fmt(r.z, 0), fmt(r.aoi / DEG, 1), fmt(r.dH, 2) + " × " + fmt(r.dV, 2), fmt(apert[i], 1),
+        '<span class="' + (clips[i] < 0.99 ? "bad" : "") + '">' + fmt(100 * (1 - clips[i]), 2) + " %</span>"]));
+    el.tab.innerHTML = table([
+      ["worst single optic", at[worst].name + ": " + fmt(100 * (1 - clips[worst]), 2) + " % clipped"],
+      ["all clips multiplied (pessimistic)", fmt(100 * (1 - prod), 2) + " % lost"],
+      ["beam at OAP1 (H × V)", fmt(at[at.length - 1].dH, 2) + " × " + fmt(at[at.length - 1].dV, 2) + " mm, NA ≈ " + fmt(Math.sin(Math.atan(wOap / v.rf)), 3)],
+      ["focal spot, 1/e² diameter (H / V)", fmt(2000 * w0H, 1) + " / " + fmt(2000 * w0V, 1) + " µm", "hi"],
+      ["focus beyond the nominal RFL (H / V)", fmt(1000 * (zH - v.rf), 0) + " / " + fmt(1000 * (zV - v.rf), 0) + " µm (depth of focus ±" + fmt(1000 * zRf, 0) + " µm)"],
+      ["wavefront radius after the telescope (H / V)", fmt(radOf(qBH) / 1000, 1) + " / " + fmt(radOf(qBV) / 1000, 1) + " m (+ = diverging)"],
+      ["SM1–SM2 spacing that collimates (H / V)", fmt(dStarH, 1) + " / " + fmt(dStarV, 1) + " mm", "hi"],
+      ["beam path", layoutEdited ? "edited in this browser (Edit the beam path tab)" : "as written in the file"],
+    ]);
+  },
+});
+
+panel({
+  id: "layout", nav: "Edit the beam path", group: "Beam delivery",
+  title: "Edit the beam path",
+  intro: ["The optics and distances used by Full beam path, and by the tip spot on the Telescope tab. A change applies when you press Enter or leave the box, and is remembered by this browser. To make it permanent in the file, or to share it, use Copy as code and paste the result over the LAYOUT block in SETTINGS.",
+          "Each flat: name, distance from the previous optic, diameter, angle of incidence, and the plane it tilts in (H: turns the beam sideways, V: up or down). The telescope (SM1, SM2 and M3, which levels the beam above SM1) has its own fixed rows."],
+  outputs: [{ name: "ed", type: "html", plain: true }],
+  render(v, el) {
+    if (el.ed._built) return;                                              // built once; edits redraw it themselves
+    el.ed._built = true;
+    let L = JSON.parse(JSON.stringify(LAYOUT));
+    const apply = () => {
+      if (!validLayout(L)) return false;
+      Object.assign(LAYOUT, JSON.parse(JSON.stringify(L)));
+      layoutEdited = JSON.stringify(LAYOUT) !== JSON.stringify(FILE_LAYOUT);
+      const stored = saveLayout(layoutEdited ? LAYOUT : null);
+      syncPathPanel();
+      status.innerHTML = !layoutEdited ? "Using the layout written in the file." :
+        stored ? "Edited layout in use, saved in this browser." : '<span class="bad">Edited layout in use, but this browser will not save it: use Copy as code to keep it.</span>';
+      return true;
+    };
+    const num = (val, onset, step, w) => {
+      const i = document.createElement("input"); i.type = "number"; i.value = val; i.step = step || "any"; i.style.width = (w || 80) + "px";
+      i.addEventListener("input", () => i.classList.add("editing"));
+      i.addEventListener("change", () => {
+        i.classList.remove("editing"); const x = parseFloat(i.value);
+        if (!isFinite(x) || !onset(x)) { draw(); return; }                  // rejected: redraw with the old value
+        if (!apply()) { L = JSON.parse(JSON.stringify(LAYOUT)); draw(); }
+      });
+      return i;
+    };
+    const wrap = document.createElement("div"), status = document.createElement("div");
+    status.className = "note"; el.ed.appendChild(wrap); el.ed.appendChild(status);
+    const btn = (label, fn, cls) => { const b = document.createElement("button"); b.className = cls || "act"; b.textContent = label; b.style.marginRight = "6px"; b.onclick = fn; return b; };
+    const section = (title, key) => {
+      const box = document.createElement("div"); box.className = "readout"; box.style.marginBottom = "12px";
+      box.innerHTML = '<div style="font-weight:700;margin:2px 0 6px">' + title + '</div>';
+      const t = document.createElement("table"); t.className = "grid";
+      t.innerHTML = "<tr><th>optic</th><th>distance from previous (mm)</th><th>diameter (mm)</th><th>angle of incidence (°)</th><th>tilts</th><th></th></tr>";
+      L[key].forEach((r, i) => {
+        const tr = document.createElement("tr"), td = () => { const c = document.createElement("td"); tr.appendChild(c); return c; };
+        const name = document.createElement("input"); name.value = r[0]; name.style.width = "70px";
+        name.addEventListener("change", () => { r[0] = name.value.trim() || r[0]; apply(); draw(); });
+        td().appendChild(name);
+        td().appendChild(num(r[1], x => x > 0 && ((r[1] = x), true)));
+        td().appendChild(num(r[2], x => x > 0 && ((r[2] = x), true), 0.1, 70));
+        td().appendChild(num(r[3], x => x >= 0 && x < 90 && ((r[3] = x), true), 0.5, 70));
+        const pl = document.createElement("select"); ["H", "V"].forEach(o => { const op = document.createElement("option"); op.textContent = o; pl.appendChild(op); });
+        pl.value = r[4]; pl.onchange = () => { r[4] = pl.value; apply(); }; td().appendChild(pl);
+        const c = td();
+        c.appendChild(btn("↑", () => { if (i > 0) { L[key].splice(i - 1, 0, L[key].splice(i, 1)[0]); apply(); draw(); } }, "reset"));
+        c.appendChild(btn("↓", () => { if (i < L[key].length - 1) { L[key].splice(i + 1, 0, L[key].splice(i, 1)[0]); apply(); draw(); } }, "reset"));
+        c.appendChild(btn("remove", () => { L[key].splice(i, 1); apply(); draw(); }, "reset"));
+        t.appendChild(tr);
+      });
+      box.appendChild(t);
+      box.appendChild(btn("+ add a flat", () => { L[key].push(["new", 100, 25.4, 45, "H"]); apply(); draw(); }));
+      return box;
+    };
+    const fixed = (title, rows) => {
+      const box = document.createElement("div"); box.className = "readout"; box.style.marginBottom = "12px";
+      box.innerHTML = '<div style="font-weight:700;margin:2px 0 6px">' + title + '</div>';
+      const t = document.createElement("table"); t.className = "ro";
+      rows.forEach(r => { const tr = document.createElement("tr"), a = document.createElement("td"), b = document.createElement("td"); a.textContent = r[0]; b.appendChild(r[1]); tr.appendChild(a); tr.appendChild(b); t.appendChild(tr); });
+      box.appendChild(t); return box;
+    };
+    function draw() {
+      wrap.innerHTML = "";
+      const prev = L.before.length ? L.before[L.before.length - 1][0] : "the DFG output", last = L.after.length ? L.after[L.after.length - 1][0] : "M3";
+      wrap.appendChild(section("1. From the DFG output to the telescope", "before"));
+      wrap.appendChild(fixed("2. The telescope", [
+        [prev + " → SM1 (mm)", num(L.m2ToSM1, x => x > 0 && ((L.m2ToSM1 = x), true))],
+        ["SM1 → SM2 spacing (mm)", num(L.sm1ToSM2, x => x > L.side && ((L.sm1ToSM2 = x), true))],
+        ["SM2 centre sideways from the beam arriving at SM1 (mm)", num(L.side, x => x > 0 && x < L.sm1ToSM2 && ((L.side = x), true))],
+        ["M3 centre height above SM1 (mm)", num(L.rise, x => x >= 0 && ((L.rise = x), true))],
+      ]));
+      wrap.appendChild(section("3. After the telescope (starting from M3)", "after"));
+      wrap.appendChild(fixed("4. Into the OAP", [[last + " → OAP1 (mm)", num(L.lastToOAP, x => x > 0 && ((L.lastToOAP = x), true))]]));
+      const tools = document.createElement("div"); tools.style.margin = "4px 0 8px";
+      const code = document.createElement("textarea"); code.readOnly = true; code.style.cssText = "display:none;width:640px;height:170px;font:12px monospace;margin-top:8px";
+      tools.appendChild(btn("Copy as code", () => {
+        code.value = layoutCode(LAYOUT); code.style.display = ""; code.select();
+        const done = () => { status.textContent = "Copied. Paste it over the LAYOUT block in SETTINGS, save, and reload."; };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code.value).then(done, () => { status.textContent = "Select the text below and copy it (Ctrl+C)."; });
+        else status.textContent = "Select the text below and copy it (Ctrl+C).";
+      }));
+      tools.appendChild(btn("Restore the layout written in the file", () => { L = JSON.parse(JSON.stringify(FILE_LAYOUT)); apply(); draw(); }, "reset"));
+      tools.appendChild(btn("Open Full beam path", () => showPanel("path"), "reset"));
+      tools.appendChild(code);
+      wrap.appendChild(tools);
+    }
+    draw(); apply();
+  },
+});
+
+/** after the layout changes: move the Full beam path sliders that come from it, and redraw the panels that use it */
+function syncPathPanel() {
+  const p = PANELS.find(q => q.id === "path"), last = LAYOUT.after.length ? LAYOUT.after[LAYOUT.after.length - 1][3] : 45;
+  if (p && p._set) {
+    const vals = { d12: LAYOUT.sm1ToSM2, off: LAYOUT.side, rise: LAYOUT.rise, aoiLast: last };
+    p.controls.forEach(c => { if (c.key in vals) { c.value = vals[c.key]; p._set(c.key, vals[c.key]); } });
+  }
+  PANELS.forEach(q => { if (q._shown && (q.id === "path" || q.id === "tele")) q._update(); });
+}
+
+panel({
+  id: "dfg", nav: "DFG tuning", group: "Source (OPO + DFG)",
+  title: "Tuning: signal, idler and DFG",
+  intro: ["Assumes the DFG mixes the OPO signal and idler, so ν_DFG = ν_signal − ν_idler = 2ν_signal − ν_pump, the usual scheme for a single OPO with a mid-IR DFG stage. If your system mixes different beams, change dfgNu in the PHYSICS block."],
+  controls: [
+    { type: "slider", key: "ls", label: "OPO signal wavelength (nm)", min: D.sigMin, max: D.sigMax, step: 0.1, value: Math.min(Math.max(signalFor(D.lamPump, D.nu0), D.sigMin), D.sigMax) },
+    { type: "slider", key: "nuT", label: "target DFG wavenumber (cm⁻¹)", min: 300, max: 2500, step: 1, value: D.nu0 },
+    { type: "slider", key: "lp", label: "pump wavelength (nm)", min: 1000, max: 1070, step: 0.1, value: D.lamPump },
+  ],
+  outputs: [{ name: "plot", type: "canvas" }, { type: "break" }, { name: "tab", type: "html" }],
+  render(v, el) {
+    const s1 = D.sigMin, s2 = D.sigMax, cut = D.winCut, nup = nuOf(v.lp), nus = nuOf(v.ls), nui = nup - nus, nud = nus - nui;
+    const lsT = signalFor(v.lp, v.nuT), nuHi = dfgNu(v.lp, s1), nuLo = Math.max(dfgNu(v.lp, s2), cut), xMax = 2 * v.lp, x0 = 0.95 * s1;
+    const xs = range(x0, xMax, (xMax - x0) / 300);
+    linePlot(el.plot, {
+      w: 600, h: 300, xlim: [x0, xMax], ylim: [0, 1.05 * dfgNu(v.lp, x0)], xlabel: "OPO signal wavelength (nm)", ylabel: "DFG output (cm⁻¹)",
+      title: "blue band: OPO tuning range · grey: blocked by the output window · dashed: target",
+      rects: [{ x0: s1, x1: s2, y0: 0, y1: 1.2 * nuHi, color: "rgba(51,115,217,0.12)" }, { x0: x0, x1: xMax, y0: 0, y1: cut, color: "rgba(128,128,128,0.22)" }],
+      series: [{ x: xs, y: xs.map(x => dfgNu(v.lp, x)), color: COL.blue, width: 2.4 }],
+      lines: [{ pts: [[x0, v.nuT], [lsT, v.nuT], [lsT, 0]], color: COL.orange, dash: [6, 4] }], points: [{ x: v.ls, y: nud }],
+    });
+    el.tab.innerHTML = table([
+      ["signal", fmt(v.ls, 1) + " nm (" + fmt(nus, 0) + " cm⁻¹)"],
+      ["idler", fmt(1e7 / nui, 0) + " nm (" + fmt(nui, 0) + " cm⁻¹)"],
+      ["DFG output", fmt(nud, 0) + " cm⁻¹ = " + fmt(1e4 / nud, 2) + " µm" + (nud < cut ? " (blocked by the window)" : ""), "hi"],
+      ["signal needed for the target", fmt(lsT, 1) + " nm (idler " + fmt(1e7 / (nup - nuOf(lsT)), 0) + " nm)" + (lsT >= s1 && lsT <= s2 ? "" : " – outside the OPO range")],
+      ["usable DFG range", fmt(nuLo, 0) + " – " + fmt(nuHi, 0) + " cm⁻¹ (" + fmt(1e4 / nuHi, 2) + " – " + fmt(1e4 / nuLo, 2) + " µm)"],
+      ["pump pulse energy", fmt(D.pPump / D.fRep, 1) + " nJ"],
+      ["DFG power / pump power", sig(100 * D.pDFG / D.pPump, 3) + " %"],
+      ["DFG photons per pump photon", sig(100 * (D.pDFG / nud) / (D.pPump / nup), 3) + " %"],
+    ]);
+  },
+});
+
+panel({
+  id: "pulse", nav: "Pulse parameters", group: "Source (OPO + DFG)",
+  title: "Pulse parameters and peak values at the tip",
+  intro: ["Everything follows from average power, repetition rate and pulse duration. Bandwidth, cycle count and pulse length assume a transform-limited pulse. Values at the tip use the ideal Gaussian focus from the OAP panel and the throughput below (default: mirror reflectance and clipping from the defaults). They are incident values, before any field enhancement at the tip."],
+  controls: [
+    { type: "slider", key: "pAvg", label: "average power at the source (mW)", min: 0.01, max: 100, step: 0.01, value: D.pDFG },
+    { type: "slider", key: "fr", label: "repetition rate (MHz)", min: 1, max: 200, step: 0.1, value: D.fRep },
+    { type: "slider", key: "tau", label: "pulse duration, FWHM (fs)", min: 20, max: 2000, step: 1, value: D.tauFs },
+    { type: "choice", key: "shape", label: "pulse shape", options: ["sech²", "Gaussian"], value: "sech²" },
+    { type: "slider", key: "nu", label: "wavenumber (cm⁻¹)", min: 400, max: 4000, step: 1, value: D.nu0 },
+    { type: "slider", key: "fTap", label: "AFM tapping frequency (kHz)", min: 10, max: 2000, step: 1, value: 250 },
+    { type: "sep" },
+    { type: "slider", key: "dB", label: "beam 1/e² diameter at the OAP (mm)", min: 1, max: 40, step: 0.05, value: D.dLaser * D.f2 / D.f1 },
+    { type: "slider", key: "rf", label: "OAP reflected focal length (mm)", min: 5, max: 200, step: 0.1, value: D.rfl },
+    { type: "slider", key: "thr", label: "throughput, source to tip", min: 0.05, max: 1, step: 0.001,
+      value: +(Math.pow(D.rMirror, D.nMirrors) * tAperture(D.dLaser * D.f2 / D.f1 / 2, D.caFrac * D.dFlat / 2 * Math.cos(45 * DEG), D.caFrac * D.dFlat / 2, D.caFrac * D.dOAP / 2)).toFixed(3) },
+  ],
+  outputs: [{ name: "field", type: "canvas" }, { name: "spec", type: "canvas" }, { type: "break" }, { name: "train", type: "html" }, { name: "tip", type: "html" }],
+  render(v, el) {
+    const ep = v.pAvg / 1000 / (v.fr * 1e6), pk = peakFactor(v.shape) * ep / (v.tau * 1e-15);
+    const dnu = tbp(v.shape) / (v.tau * 1e-15) / (100 * C_LIGHT), lamUm = 1e4 / v.nu, tCyc = 1e15 / (100 * C_LIGHT * v.nu);
+    const nPh = ep / (H_PLANCK * 100 * C_LIGHT * v.nu);
+    const pTip = v.pAvg * v.thr, epTip = ep * v.thr, pkTip = pk * v.thr;
+    const w0cm = (lamUm * 1e-4) * (v.rf / 10) / (PI * v.dB / 20);
+    const iAvg = 2 * (pTip / 1000) / (PI * w0cm * w0cm), iPk = 2 * pkTip / (PI * w0cm * w0cm), flu = 2 * epTip / (PI * w0cm * w0cm);
+    const ePk = Math.sqrt(2 * iPk * 1e4 / (C_LIGHT * EPS0));
+    const N = Math.ceil(Math.max(400, 30 * 3.2 * v.tau / tCyc)), ts = range(-1.6 * v.tau, 1.6 * v.tau, 3.2 * v.tau / N);
+    const env = ts.map(t => fieldEnv(v.shape, t, v.tau));
+    linePlot(el.field, {
+      w: 380, h: 250, xlim: [ts[0], ts[ts.length - 1]], ylim: [-1.08, 1.08], noYTicks: true, xlabel: "time (fs)", ylabel: "field", title: "Electric field of one pulse",
+      series: [{ x: ts, y: ts.map((t, i) => env[i] * Math.cos(2 * PI * t / tCyc)), color: COL.orange, width: 1.3 },
+               { x: ts, y: env, color: COL.gray, width: 1, dash: [4, 3] }, { x: ts, y: env.map(e => -e), color: COL.gray, width: 1, dash: [4, 3] }],
+    });
+    const xs = range(v.nu - 3 * dnu, v.nu + 3 * dnu, dnu / 50);
+    linePlot(el.spec, {
+      w: 380, h: 250, xlim: [xs[0], xs[xs.length - 1]], ylim: [0, 1.05], noYTicks: true, xlabel: "wavenumber (cm⁻¹)", ylabel: "intensity",
+      title: "Transform-limited spectrum (grey: blocked by window)",
+      rects: xs[0] < D.winCut ? [{ x0: xs[0], x1: D.winCut, y0: 0, y1: 1.05, color: "rgba(128,128,128,0.3)" }] : [],
+      series: [{ x: xs, y: xs.map(x => specShape(v.shape, (x - v.nu) / dnu)), color: COL.blue, fill: "rgba(51,115,217,0.15)" }],
+    });
+    el.train.innerHTML = table(["head:The pulse train",
+      ["pulse energy", fmt(1e12 * ep, 1) + " pJ"],
+      ["peak power", fmt(pk, 0) + " W", "hi"],
+      ["pulse period / spacing in air", fmt(1e3 / v.fr, 2) + " ns / " + fmt(C_LIGHT / (v.fr * 1e6), 2) + " m"],
+      ["duty cycle", sig(v.fr * 1e6 * v.tau * 1e-15, 3)],
+      ["photons per pulse / per second", sig(nPh, 3) + " / " + sig(nPh * v.fr * 1e6, 3)],
+      ["transform-limited bandwidth (FWHM)", fmt(dnu, 1) + " cm⁻¹ = " + fmt(0.1 * lamUm * lamUm * dnu, 0) + " nm"],
+      ["optical cycles within the FWHM", fmt(v.tau / tCyc, 1)],
+      ["pulse length in space (FWHM)", fmt(C_LIGHT * 1e-9 * v.tau, 1) + " µm"],
+      ["pulses per tapping cycle", fmt(v.fr * 1e3 / v.fTap, 0)]]);
+    el.tip.innerHTML = table(["head:At the tip",
+      ["average power", fmt(pTip, 2) + " mW"],
+      ["pulse energy / peak power", fmt(1e12 * epTip, 1) + " pJ / " + fmt(pkTip, 0) + " W"],
+      ["focal spot (1/e² diameter)", fmt(2e4 * w0cm, 1) + " µm"],
+      ["average intensity", sig(iAvg, 3) + " W/cm²"],
+      ["peak intensity", sig(iPk / 1e9, 3) + " GW/cm²", "hi"],
+      ["peak fluence", sig(1e3 * flu, 3) + " mJ/cm²"],
+      ["peak incident field", sig(ePk / 1e8, 3) + " MV/cm (" + sig(ePk / 1e9, 3) + " V/nm)"]]);
+  },
+});
+
+/** peak intensity of a perfectly aligned OAP, for normalising (cached) */
+const _scanRef = {};
+function scanRef(w, rf, rAp, lamMM) {
+  const key = [w, rf, rAp, lamMM].join(",");
+  if (!_scanRef[key]) { const R = oapRays(w, rf, rAp, 0, 0, 40); _scanRef[key] = oapPlane(R, oapFocus(R), 0, 1e-6, 1e-6, 1, 1, lamMM, 50 + rf)[0]; }
+  return _scanRef[key];
+}
+/** focus offset (mm) with the highest focal peak: coarse search around the line foci (within ±0.5 mm), then refine */
+function scanBestFocus(w, rf, rAp, ax, ay, lamMM) {
+  const w0 = lamMM * rf / (PI * w), zR = PI * w0 * w0 / lamMM, h = 1.5 * w0, Lref = 50 + rf;
+  const R40 = oapRays(w, rf, rAp, ax, ay, 40), lf = oapLineFoci(R40, oapFocus(R40), 2).map(s => s.dz);
+  const lo = Math.max(-0.5, Math.min.apply(null, lf.concat([0])) - 3 * zR), hi = Math.min(0.5, Math.max.apply(null, lf.concat([0])) + 3 * zR);
+  const st = oapSetup(w, rf, rAp, ax, ay, lamMM, [lo, hi], h);
+  const peak = dz => Math.max.apply(null, oapPlane(st.R, st.f, dz, h, h, 9, 9, lamMM, Lref));
+  let step = Math.max(zR / 4, 0.002), best = 0, bz = 0;
+  for (let z = lo; z <= hi; z += step) { const p = peak(z); if (p > best) { best = p; bz = z; } }
+  for (let k = 0; k < 3; k++) { const c = bz; step /= 4; for (let z = c - 4 * step; z <= c + 4 * step; z += step) { const p = peak(z); if (p > best) { best = p; bz = z; } } }
+  return bz;
+}
+
+panel({
+  id: "scan", nav: "OAP scan (simulated)", group: "Source (OPO + DFG)",
+  title: "Simulated OAP scan: signal versus OAP position",
+  intro: ["Traces the collimated beam onto the real paraboloid with its input tilted, then adds up the reflected waves (scalar diffraction) to get the focal spot. Scanning the OAP across a fixed tip moves the focus by the same amount, so the map is what you would record with the reference arm blocked. The tip signal goes as the focal intensity I (illumination × collection, mixed with a fixed background) or as I² (when the background it mixes with also comes from the tip region). The harmonic order changes the signal size but not the shape of the map.",
+          "In-plane is the plane in which the OAP turns the beam by 90°. In-plane tilt gives line foci along the map axes, out-of-plane tilt gives them at ±45°. Focus offset 0 is the circle of least confusion; + is away from the OAP. Not modelled: the sample's reflection and the tip's own shape, so a perfectly aligned spot comes out round here. The map may be mirrored relative to your software.",
+          "Instrument axes (optional, bottom of the controls): the default view is a cut straight across the beam. Your OAP's X travel is level but runs only a small angle from the beam, so it mostly moves the focus along the beam, and with the beam coming down onto the sample, moving X also slides the tip up or down across it. Tick the box to see the map as your software records it: a round spot then shows up as a long, tilted oval. The two angles are estimates; adjust them until an aligned spot matches your maps."],
+  controls: [
+    { type: "slider", key: "ax", label: "input tilt in the OAP plane (°) [side to side]", min: -1, max: 1, step: 0.005, value: 0 },
+    { type: "slider", key: "ay", label: "input tilt out of the OAP plane (°) [up down]", min: -1, max: 1, step: 0.005, value: 0 },
+    { type: "slider", key: "dz", label: "IR focus offset (µm), + = away from the OAP", min: -500, max: 500, step: 1, value: 0 },
+    { type: "button", label: "Go to the focus with the highest peak", action: (v, set) => {
+        set("dz", Math.round(1000 * scanBestFocus(v.dB / 2, v.rf, D.caFrac * v.dO / 2, v.ax * DEG, v.ay * DEG, lam(v.nu))));
+      } },
+    { type: "sep" },
+    { type: "slider", key: "nu", label: "wavenumber (cm⁻¹)", min: 500, max: 4000, step: 1, value: D.nu0 },
+    { type: "slider", key: "dB", label: "beam 1/e² diameter at the OAP (mm)", min: 1, max: 25, step: 0.05, value: D.dLaser * D.f2 / D.f1 },
+    { type: "slider", key: "rf", label: "OAP reflected focal length (mm)", min: 10, max: 100, step: 0.1, value: D.rfl },
+    { type: "choice", key: "dO", label: "OAP diameter (mm)", options: [12.7, 25.4, 50.8], value: D.dOAP },
+    { type: "sep" },
+    { type: "slider", key: "size", label: "scan size (µm)", min: 2, max: 100, step: 0.5, value: D.scanUm },
+    { type: "slider", key: "npts", label: "points per line", min: 10, max: 60, step: 1, value: D.scanPts },
+    { type: "choice", key: "model", label: "signal ∝", options: ["I", "I²"], value: "I²" },
+    { type: "choice", key: "hor", label: "map horizontal axis (focal-plane view)", options: ["in-plane", "out-of-plane"], value: "in-plane" },
+    { type: "sep" },
+    { type: "check", key: "obl", label: "show the map in my instrument's OAP X/Y axes", value: D.scanOblique },
+    { type: "slider", key: "thX", label: "angle from the beam to the OAP's +X travel, seen from above (°)", min: 0, max: 180, step: 0.5, value: D.scanXdeg },
+    { type: "slider", key: "beta", label: "beam angle below horizontal at the tip (°)", min: 0, max: 60, step: 0.5, value: D.beamDownDeg },
+  ],
+  outputs: [{ name: "map", type: "canvas" }, { name: "zoom", type: "canvas" }, { type: "break" }, { name: "tab", type: "html" }],
+  render(v, el) {
+    const lamMM = lam(v.nu), w = v.dB / 2, rAp = D.caFrac * v.dO / 2, Lref = 50 + v.rf, dz = v.dz / 1000;
+    const ref = scanRef(w, v.rf, rAp, lamMM), sig = x => 100 * (v.model === "I²" ? Math.pow(x / ref, 2) : x / ref);
+    const w0 = lamMM * v.rf / (PI * w), zR = PI * w0 * w0 / lamMM, swap = v.hor !== "in-plane";
+    const orient = (a, n) => swap ? transpose(a, n, n) : a;                     // data: row = vertical, column = horizontal
+    const ang = a => { a = wrap90(a); return a < -89.5 ? a + 180 : a; }, angOnMap = th => ang(swap ? 90 - th / DEG : th / DEG);   // degrees on the map
+    const mn = a => Math.min.apply(null, a), mx = a => Math.max.apply(null, a);
+    // a zoomed-out view that holds the whole spot, then the scan window centred on its peak (as when you centre the OAP)
+    const n = Math.round(v.npts), h = v.size / 2000, H = 1000 * h, nz = v.obl ? 61 : 45;
+    const R40 = oapRays(w, v.rf, rAp, v.ax * DEG, v.ay * DEG, 40), f40 = oapFocus(R40), sp = oapSpread(R40, f40, [dz])[0];
+    const g40 = scanAxes(f40, v.thX * DEG, v.beta * DEG), obl = v.obl;
+    const hz = Math.min(Math.max(obl ? 2.2 * w0 : 3 * w0, 3 * Math.sqrt(sp.lmax), 1.25 * h * (obl ? g40.qmin : 1)) / (obl ? g40.qmin : 1), 0.3), HZ = 1000 * hz;
+    const reach = obl ? hz * (Math.abs(g40.xAlong) + Math.abs(g40.yAlong)) : 0;   // how far the zoomed map reaches along the beam
+    const st = oapSetup(w, v.rf, rAp, v.ax * DEG, v.ay * DEG, lamMM, [dz - reach, dz + reach], hz), R = st.R, f = st.f;   // enough rays not to alias
+    const geo = scanAxes(f, v.thX * DEG, v.beta * DEG), C0 = [0, 1, 2].map(i => f.P[i] + dz * f.r0[i]);
+    // field on a map: centre (cx, cy) in map µm, half-width hh (mm), n × n points
+    const mapOf = (cx, cy, hh, nn) => {
+      if (obl) {
+        const eA = geo.eX.map(x => -x), eB = geo.eY.map(x => -x);                // tip position relative to the focus = −(X eX + Y eY)
+        const C = [0, 1, 2].map(i => C0[i] + (cx * eA[i] + cy * eB[i]) / 1000);
+        return oapLattice(R, C, eA, eB, hh, hh, nn, nn, lamMM, Lref);
+      }
+      const uv = swap ? [cy, cx] : [cx, cy];
+      return orient(oapPlane(R, f, dz, hh, hh, nn, nn, lamMM, Lref, uv[0] / 1000, uv[1] / 1000), nn);
+    };
+    const Iz = mapOf(0, 0, hz, nz), Sz = Iz.map(sig);
+    let kz = 0; Iz.forEach((x, i) => { if (x > Iz[kz]) kz = i; });
+    const cz = [-HZ + (kz % nz + 0.5) * 2 * HZ / nz, -HZ + (Math.floor(kz / nz) + 0.5) * 2 * HZ / nz];   // peak, map coordinates (µm)
+    const I = mapOf(cz[0], cz[1], h, n), Sg = I.map(sig);
+    let iMax = 0; Sg.forEach((x, i) => { if (x > Sg[iMax]) iMax = i; });
+    const cell = 2 * H / n, cross = [cz[0] - H + (iMax % n + 0.5) * cell, cz[1] - H + (Math.floor(iMax / n) + 0.5) * cell];
+    const lab = obl ? ["OAP X offset (µm)", "OAP Y offset (µm)"] : (swap ? ["out-of-plane", "in-plane"] : ["in-plane", "out-of-plane"]).map(s => s + " offset (µm)");
+    heatPlot(el.map, { w: 440, h: 400, nx: n, ny: n, data: Sg, xlim: [cz[0] - H, cz[0] + H], ylim: [cz[1] - H, cz[1] + H], vmin: mn(Sg), vmax: mx(Sg), smooth: false,
+      xlabel: lab[0], ylabel: lab[1], cbar: "signal (% of aligned peak)", title: "Simulated OAP scan, signal ∝ " + v.model, cross: cross });
+    heatPlot(el.zoom, { w: 360, h: 340, nx: nz, ny: nz, data: Sz, xlim: [-HZ, HZ], ylim: [-HZ, HZ], vmin: 0, vmax: mx(Sz), smooth: true,
+      xlabel: lab[0], ylabel: lab[1], title: "Zoomed out (dashed: scan window)", rect: [cz[0] - H, cz[0] + H, cz[1] - H, cz[1] + H] });
+    // spot shape (focal intensity; on your axes, the signal as mapped): second moments weighted by the part above half
+    // maximum. For a Gaussian spot of any ellipticity, FWHM = 2.3548 √(2 λ / 0.4342) along each principal axis.
+    const Im = mx(Iz), Mz = obl ? Sz : Iz, Mm = mx(Mz), c = 2 * HZ / nz; let W = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nz; i++) {
+      const wt = Mz[j * nz + i] - Mm / 2; if (wt <= 0) continue;
+      const x = -HZ + (i + 0.5) * c, y = -HZ + (j + 0.5) * c; W += wt; sx += wt * x; sy += wt * y; sxx += wt * x * x; syy += wt * y * y; sxy += wt * x * y;
+    }
+    sx /= W; sy /= W; sxx = sxx / W - sx * sx; syy = syy / W - sy * sy; sxy = sxy / W - sx * sy;
+    const mm = (sxx + syy) / 2, dd = Math.sqrt(Math.pow((sxx - syy) / 2, 2) + sxy * sxy), spotAng = ang(0.5 * Math.atan2(2 * sxy, sxx - syy) / DEG);
+    const kF = 2.3548 * Math.sqrt(2 / 0.4342), fwL = kF * Math.sqrt(mm + dd), fwS = kF * Math.sqrt(Math.max(mm - dd, 0));
+    // geometric line foci
+    const lf = oapLineFoci(R, f, 2).sort((a, b) => a.lmin - b.lmin).slice(0, 2).sort((a, b) => a.dz - b.dz);
+    const lfText = lf.length === 2 && lf[1].dz - lf[0].dz > zR
+      ? lf.map(s => fmt(1000 * s.dz, 0) + " µm (" + fmt(4000 * Math.sqrt(s.lmax), 0) + " µm long, at " + fmt(obl ? ang(s.ang / DEG) : angOnMap(s.ang), 0) + "°" + (obl ? " across the beam" : "") + ")").join(" and ")
+      : "none: the focus is sharp within the depth of focus";
+    const F = [0, 0, v.rf / 2], dP = [0, 1, 2].map(k => f.P[k] - F[k]), ax = dot3(dP, f.r0), lat = Math.sqrt(Math.max(dot3(dP, dP) - ax * ax, 0));
+    el.tab.innerHTML = table([
+      ["peak signal vs. a perfectly aligned OAP", fmt(mx(Sz), 0) + " %" + (st.capped ? " (strongly aberrated: approximate)" : ""), "hi"],
+      ["peak focal intensity vs. aligned", fmt(100 * Im / ref, 0) + " %"],
+      [obl ? "signal on the map (FWHM), long × short" : "spot FWHM, long × short", fmt(fwL, 1) + " × " + fmt(fwS, 1) + " µm" + (fwL > 1.1 * fwS ? ", long axis at " + fmt(spotAng, 0) + "° from horizontal" : " (round)"), "hi"],
+      ["aligned spot FWHM / depth of focus (2 zR)", fmt(1000 * Math.sqrt(2 * Math.LN2) * w0, 1) + " µm / " + fmt(2000 * zR, 0) + " µm"],
+      ["geometric line foci (focus offset)", lfText],
+      ["focus moved by the tilt", fmt(1000 * lat, 0) + " µm sideways, " + fmt(1000 * ax, 0) + " µm along the beam"],
+    ].concat(obl ? ["head:Your scan axes",
+      ["1 µm of OAP X moves the focus", fmt(geo.xSide, 2) + " µm across the beam, " + fmt(Math.abs(geo.xAlong), 2) + " µm along it"],
+      ["1 µm of OAP Y moves the focus", fmt(geo.ySide, 2) + " µm across the beam, " + fmt(Math.abs(geo.yAlong), 2) + " µm along it"],
+      ["a round, aligned spot looks", fmt(geo.stretch, 1) + "× longer along " + fmt(ang(geo.longAng / DEG), 0) + "° from horizontal on the map"]] : []));
+  },
+});
+
+panel({
+  id: "disp", nav: "Dispersion", group: "Source (OPO + DFG)",
+  title: "Dispersion: pulse broadening in windows and beamsplitters",
+  intro: ["Mid-IR materials have strong negative dispersion, so a few mm of window or beamsplitter noticeably stretches a 150 fs pulse and lowers its peak power. The broadening formula is exact for a transform-limited Gaussian pulse and a good estimate for sech². If your pulse is already chirped, material can also compress it: try a negative extra GDD. Sellmeier fits (CaF₂ and BaF₂: Malitson; ZnSe: Connolly et al.) are valid to about 10 µm for the fluorides."],
+  controls: [
+    { type: "choice", key: "mat", label: "material", options: ["CaF2", "BaF2", "ZnSe"], value: "CaF2" },
+    { type: "slider", key: "thick", label: "thickness traversed (mm)", min: 0, max: 20, step: 0.1, value: 3 },
+    { type: "slider", key: "extra", label: "extra GDD from other elements (fs²)", min: -20000, max: 20000, step: 10, value: 0 },
+    { type: "slider", key: "nu", label: "wavenumber (cm⁻¹)", min: 1000, max: 3000, step: 1, value: D.nu0 },
+    { type: "slider", key: "tau", label: "input pulse FWHM, transform-limited (fs)", min: 20, max: 1000, step: 1, value: D.tauFs },
+  ],
+  outputs: [{ name: "plot", type: "canvas" }, { name: "tab", type: "html" }],
+  render(v, el) {
+    const l = 1e4 / v.nu, g = gvd(v.mat, l), gdd = g * v.thick + v.extra, tauOut = broadened(v.tau, gdd), xs = range(0, 20, 0.1);
+    const mats = ["CaF2", "BaF2", "ZnSe"], cols = [COL.blue, COL.orange, COL.gray];
+    linePlot(el.plot, {
+      w: 480, h: 290, xlim: [0, 20], xlabel: "material thickness (mm)", ylabel: "pulse FWHM (fs)",
+      series: mats.map((m, i) => ({ x: xs, y: xs.map(x => broadened(v.tau, gvd(m, l) * x + v.extra)), color: cols[i] })),
+      points: [{ x: v.thick, y: tauOut }], legend: mats.map((m, i) => ({ label: m.replace("2", "₂"), color: cols[i] })), legendLeft: true,
+    });
+    el.tab.innerHTML = table([
+      ["refractive index / group index", fmt(nMat(v.mat, l), 4) + " / " + fmt(groupIndex(v.mat, l), 4)],
+      ["group-velocity dispersion", fmt(g, 0) + " fs²/mm"],
+      ["total GDD", fmt(gdd, 0) + " fs²"],
+      ["pulse after the material", fmt(tauOut, 1) + " fs (×" + fmt(tauOut / v.tau, 3) + ")", "hi"],
+      ["peak power relative to before", fmt(100 * v.tau / tauOut, 1) + " %"],
+    ]);
+  },
+});
+
+panel({
+  id: "ifg", nav: "Michelson interferogram", group: "Source (OPO + DFG)",
+  title: "Michelson interferogram of the pulse",
+  intro: ["A 50/50 Michelson with one moving mirror and a slow (time-averaging) detector, as in nano-FTIR: fringes at the carrier wavelength under an envelope set by the spectrum. A chirp that both arms share does not change this interferogram at all, so a linear interferogram tells you the spectrum, not the pulse duration. Only a dispersion difference between the arms (for example a beamsplitter without a compensator plate) makes it asymmetric and chirped. An absorption line in the common beam path, such as water vapor, adds a slowly decaying ringing tail."],
+  controls: [
+    { type: "slider", key: "tau", label: "pulse duration, FWHM (fs)", min: 30, max: 1000, step: 1, value: D.tauFs },
+    { type: "choice", key: "shape", label: "pulse shape", options: ["sech²", "Gaussian"], value: "sech²" },
+    { type: "slider", key: "nu", label: "centre wavenumber (cm⁻¹)", min: 800, max: 3000, step: 1, value: D.nu0 },
+    { type: "check", key: "useCut", label: "cut the spectrum at the window edge", value: false },
+    { type: "sep" },
+    { type: "slider", key: "gdd", label: "dispersion difference between the arms (fs²)", min: -10000, max: 10000, step: 10, value: 0 },
+    { type: "sep" },
+    { type: "slider", key: "depth", label: "absorption line depth (0 = no line)", min: 0, max: 1, step: 0.01, value: 0 },
+    { type: "slider", key: "nuL", label: "absorption line centre (cm⁻¹)", min: 800, max: 3000, step: 0.5, value: D.nu0 + 20 },
+    { type: "slider", key: "gam", label: "absorption line width, FWHM (cm⁻¹)", min: 2, max: 50, step: 0.5, value: 5 },
+    { type: "sep" },
+    { type: "slider", key: "xMax", label: "plotted OPD range ± (µm)", min: 50, max: 2000, step: 10, value: 200 },
+  ],
+  outputs: [{ name: "plot", type: "canvas" }, { type: "break" }, { name: "spec", type: "canvas" }, { name: "tab", type: "html" }],
+  render(v, el) {
+    const r = interferogram({ tau: v.tau, shape: v.shape, nu: v.nu, useCut: v.useCut, cut: D.winCut, gdd: v.gdd, depth: v.depth, nuL: v.nuL, gam: v.gam, xMax: v.xMax });
+    if (!r) { el.tab.innerHTML = "The whole spectrum is blocked by the window."; return; }
+    const lUm = 1e4 / v.nu;
+    linePlot(el.plot, {
+      w: 720, h: 270, xlim: [-v.xMax, v.xMax], ylim: [-0.05, 2.05], xlabel: "optical path difference (µm) — the moving mirror travels half of this", ylabel: "signal / DC",
+      title: "Interferogram (orange) and its envelope (dashed)",
+      series: [{ x: r.xsUm, y: r.iy, color: COL.orange, width: 1 }, { x: r.xsUm, y: r.env.map(e => 1 + e), color: COL.gray, width: 1, dash: [4, 3] }, { x: r.xsUm, y: r.env.map(e => 1 - e), color: COL.gray, width: 1, dash: [4, 3] }],
+    });
+    linePlot(el.spec, {
+      w: 340, h: 240, ylim: [0, 1.05], noYTicks: true, xlabel: "wavenumber (cm⁻¹)", ylabel: "intensity", title: "Spectrum entering the interferometer",
+      series: [{ x: r.nus, y: r.ws, color: COL.blue, fill: "rgba(51,115,217,0.15)" }],
+    });
+    el.tab.innerHTML = table([
+      ["fringe period (OPD)", fmt(lUm, 2) + " µm (mirror step " + fmt(lUm / 2, 2) + " µm)"],
+      ["delay per µm of OPD", fmt(1e9 / C_LIGHT, 3) + " fs"],
+      ["envelope FWHM", fmt(r.fwhmUm, 0) + " µm OPD = " + fmt(r.fwhmUm * 1e9 / C_LIGHT, 0) + " fs", "hi"],
+      ["largest OPD step without aliasing", fmt(1e4 / (2 * r.nuMax), 2) + " µm (mirror " + fmt(1e4 / (4 * r.nuMax), 2) + " µm)"],
+      ["spectral resolution of a ±" + Math.round(v.xMax) + " µm scan", fmt(1 / (v.xMax * 1e-4), 1) + " cm⁻¹"],
+      ["absorption-line ringing decays in", v.depth > 0 ? fmt(1e4 / (PI * v.gam), 0) + " µm OPD (" + fmt(1e15 / (PI * 100 * C_LIGHT * v.gam), 0) + " fs)" : "no line"],
+      ["arm imbalance equals extra", v.gdd === 0 ? "none" : fmt(Math.abs(v.gdd / gvd("CaF2", lUm)), 2) + " mm CaF₂ or " + fmt(Math.abs(v.gdd / gvd("ZnSe", lUm)), 2) + " mm ZnSe"],
+    ]);
+  },
+});
+
+const SWEEP_COLORS = ["#3373d9", "#e68019", "#2e9e5b", "#9b51e0", "#d32f2f", "#8a8f98", "#00a3b4", "#b5892b"];
+let _sweepCache = { text: null, P: null, err: null };
+
+panel({
+  id: "tap", nav: "Tapping amplitude", group: "AFM",
+  title: "Tapping amplitude from an approach curve",
+  intro: ["On a hard sample such as Au or Si, once the tip starts tapping, its oscillation amplitude shrinks by 1 nm for every nm the cantilever moves closer. So the slope of the straight part of the amplitude-versus-Z curve is the amplitude calibration (V per nm), and the free amplitude in nm is the plateau voltage divided by that slope. The result is the peak amplitude (half the peak-to-peak travel), whether your lock-in reports peak or rms volts.",
+          "Drop a sweep CSV exported from your software anywhere on this page (or click the box). Any number of channels works: the column whose name contains \"Amp\" is the amplitude, every other column is analysed as a signal, and Dn / Up sweeps are kept apart. For each signal you get the amplitude where it peaks (the best setpoint), how much is left far from the sample (background), and how fast it decays once the tip stops touching. Switch to manual to type values read off a graph instead."],
+  controls: [
+    { type: "choice", key: "src", label: "data", options: ["CSV file", "manual"], value: "CSV file" },
+    { type: "file", key: "csv", label: "<b>Drop a sweep CSV here</b><br>or click to choose one", accept: ".csv,.txt,.tsv", then: (v, set) => set("src", "CSV file"),
+      show: v => v.src === "CSV file" },
+    { type: "slider", key: "fitLo", label: "fit the straight part from (% of free amplitude)", min: 10, max: 90, step: 1, value: 50, show: v => v.src === "CSV file" },
+    { type: "slider", key: "fitHi", label: "… up to (% of free amplitude)", min: 20, max: 99, step: 1, value: 85, show: v => v.src === "CSV file" },
+    { type: "slider", key: "zScale", label: "nm per Z unit in the file (1 if the software shows nm)", min: 0.01, max: 100, step: 0.01, value: 1, show: v => v.src === "CSV file" },
+    { type: "slider", key: "spPct", label: "your setpoint (% of free amplitude)", min: 5, max: 100, step: 0.5, value: 80, show: v => v.src === "CSV file" },
+    { type: "choice", key: "how", label: "slope from", options: ["two points", "typed slope"], value: "two points", show: v => v.src === "manual" },
+    { type: "slider", key: "z1", label: "point 1 on the straight part: Z (nm)", min: -5000, max: 5000, step: 0.1, value: 65, show: v => v.src === "manual" && v.how === "two points" },
+    { type: "slider", key: "a1", label: "point 1: amplitude (V)", min: 0, max: 20, step: 0.001, value: 4.515, show: v => v.src === "manual" && v.how === "two points" },
+    { type: "slider", key: "z2", label: "point 2: Z (nm)", min: -5000, max: 5000, step: 0.1, value: 85, show: v => v.src === "manual" && v.how === "two points" },
+    { type: "slider", key: "a2", label: "point 2: amplitude (V)", min: 0, max: 20, step: 0.001, value: 6.289, show: v => v.src === "manual" && v.how === "two points" },
+    { type: "slider", key: "slope", label: "typed slope (V/nm)", min: 0.0001, max: 2, step: 0.0001, value: 0.0887, show: v => v.src === "manual" && v.how === "typed slope" },
+    { type: "slider", key: "aFree", label: "free amplitude: the plateau (V)", min: 0.01, max: 20, step: 0.001, value: 6.59, show: v => v.src === "manual" },
+    { type: "slider", key: "aSp", label: "operating amplitude: your setpoint (V)", min: 0, max: 20, step: 0.001, value: 5.4, show: v => v.src === "manual" },
+    { type: "slider", key: "sKnee", label: "harmonic signal where the tip first touches (any units)", min: 0, max: 100000, step: 0.1, value: 260, show: v => v.src === "manual" },
+    { type: "slider", key: "sFar", label: "same harmonic, further from the sample (same units)", min: 0, max: 100000, step: 0.1, value: 90, show: v => v.src === "manual" },
+    { type: "slider", key: "dFar", label: "how much further (nm of Z)", min: 0.5, max: 500, step: 0.5, value: 28, show: v => v.src === "manual" },
+  ],
+  outputs: [{ name: "plot", type: "canvas" }, { name: "plot2", type: "canvas" }, { type: "break" }, { name: "tab", type: "html" }, { name: "tab2", type: "html" }],
+  render(v, el) {
+    el.tab2.style.display = "none"; el.plot2.style.display = "none";
+    if (v.src === "manual") return tapManual(v, el);
+    if (!v.csv) { el.plot.style.display = "none"; el.tab.innerHTML = "Drop a sweep CSV anywhere on this page, or click the box on the left."; return; }
+    if (_sweepCache.text !== v.csv.text) {
+      _sweepCache = { text: v.csv.text, P: null, err: null };
+      try { _sweepCache.P = parseSweep(v.csv.text); } catch (e) { _sweepCache.err = e.message; }
+    }
+    if (_sweepCache.err) { el.plot.style.display = "none"; el.tab.innerHTML = "Could not read " + v.csv.name + ": " + _sweepCache.err; return; }
+    el.plot.style.display = "";
+    const P = _sweepCache.P, lo = Math.min(v.fitLo, v.fitHi - 5) / 100, hi = v.fitHi / 100;
+    const A = analyseSweep(P, { lo: lo, hi: hi, zScale: v.zScale });
+    const dash = d => d === "Up" ? [6, 4] : [], dirName = d => d === "Dn" ? "down" : d === "Up" ? "up" : "";
+    const bases = []; P.channels.forEach(c => { if (!bases.includes(c.base)) bases.push(c.base); });
+    const colOf = b => SWEEP_COLORS[bases.indexOf(b) % SWEEP_COLORS.length];
+    if (A.error) {                                                      // no amplitude column: show the channels normalised
+      linePlot(el.plot, { w: 620, h: 320, title: v.csv.name, xlabel: "Z (nm)", ylabel: "signal / its maximum",
+        series: P.channels.map(c => { const m = Math.max(...c.y.map(Math.abs)) || 1; return { x: c.x.map(x => x * v.zScale), y: c.y.map(y => y / m), color: colOf(c.base), width: 1.3, dash: dash(c.dir) }; }),
+        legend: P.channels.map(c => ({ label: c.name, color: colOf(c.base), dash: dash(c.dir) })), legendBottom: true });
+      el.tab.innerHTML = A.error; return;
+    }
+    const ok = A.dirs.filter(d => !d.r.error);
+    // amplitude plot with the fitted lines
+    const back = (d, u) => u / d.r.sgn;                                // u (nm, away from the sample) back to plotted Z (nm)
+    const ser = [], lines = [];
+    A.dirs.forEach(d => {
+      ser.push({ x: d.amp.x.map(x => x * v.zScale), y: d.amp.y, color: d.dir === "Up" ? COL.orange : COL.blue, width: 1.2 });
+      if (d.r.error) return;
+      const r = d.r, uA = r.uZero + lo * r.A0 * 0.6, uB = r.uKnee;
+      lines.push({ pts: [[back(d, uA), r.slope * (uA - r.uZero)], [back(d, uB), r.free]], color: "#222", width: 1.4, dash: [5, 3] });
+      lines.push({ pts: [[back(d, r.fitU[0]), r.slope * (r.fitU[0] - r.uZero)], [back(d, r.fitU[1]), r.slope * (r.fitU[1] - r.uZero)]], color: "#222", width: 3 });
+    });
+    const allA = [].concat(...A.dirs.map(d => d.amp.y));
+    linePlot(el.plot, { w: 600, h: 320, title: v.csv.name + ": amplitude (thick black: fitted part)", xlabel: "Z (nm)", ylabel: A.ampName + " (V)",
+      ylim: [Math.min(0, Math.min(...allA)), 1.08 * Math.max(...allA)], series: ser, lines: lines,
+      vlines: ok.map(d => ({ x: back(d, d.r.uKnee), color: "#999", width: 1, dash: [3, 3] })),
+      legend: A.dirs.map(d => ({ label: dirName(d.dir) || "amplitude", color: d.dir === "Up" ? COL.orange : COL.blue })), legendBottom: true, legendLeft: true });
+    // signal channels, each scaled to its own peak
+    const sigs = [].concat(...ok.map(d => d.r.sigs.map(s => ({ d: d, s: s }))));
+    if (sigs.length) {
+      el.plot2.style.display = "";
+      linePlot(el.plot2, { w: 600, h: 320, title: "Signals, each scaled to its own peak (dotted: where the tip first touches)", xlabel: "Z (nm)", ylabel: "signal / peak",
+        ylim: [0, 1.08], series: sigs.map(o => ({ x: o.s.u.map(u => back(o.d, u)), y: o.s.ys.map(y => y / o.s.peak), color: colOf(o.s.name), width: 1.4, dash: dash(o.d.dir) })),
+        vlines: ok.map(d => ({ x: back(d, d.r.uKnee), color: "#999", width: 1, dash: [3, 3] })),
+        legend: sigs.filter((o, i) => sigs.findIndex(q => q.s.name === o.s.name) === i).map(o => ({ label: o.s.name, color: colOf(o.s.name) }))
+          .concat(ok.length > 1 ? [{ label: "dashed: up sweep", color: "#999", dash: [6, 4] }] : []), legendBottom: false });
+    }
+    // calibration table
+    const rows = [];
+    if (A.note) rows.push(["note", A.note]);
+    A.dirs.forEach(d => {
+      const r = d.r; rows.push("head:" + A.ampName + (d.dir ? ", " + dirName(d.dir) + " sweep" : ""));
+      if (r.error) { rows.push(["fit", r.error]); return; }
+      rows.push(["free amplitude", fmt(r.free, 3) + " V (noise " + fmt(1000 * r.noise, 1) + " mV)"]);
+      rows.push(["amplitude calibration (slope)", fmt(1000 * r.slope, 2) + " mV per nm"]);
+      rows.push(["free tapping amplitude", fmt(r.A0, 1) + " nm peak (" + fmt(2 * r.A0, 0) + " nm peak to peak)", "hi"]);
+      rows.push(["tip first touches / line hits zero at", "Z = " + fmt(back(d, r.uKnee), 1) + " / " + fmt(back(d, r.uZero), 1) + " nm"]);
+      rows.push(["straightness of the fitted part", "rms " + fmt(1000 * r.rms, 0) + " mV; slope changes " + fmt(100 * r.curv, 0) + " % across it" + (r.minFrac > lo ? " (sweep did not reach " + Math.round(100 * lo) + " %)" : "")]);
+    });
+    if (ok.length) {
+      const sl = ok.map(d => d.r.slope), mean = sl.reduce((a, b) => a + b, 0) / sl.length, free = ok.reduce((a, d) => a + d.r.free, 0) / ok.length;
+      const A0 = free / mean, spread = ok.length > 1 ? Math.abs(sl[0] - sl[1]) / mean : 0;
+      rows.push("head:Result");
+      rows.push(["free tapping amplitude" + (ok.length > 1 ? " (sweeps averaged)" : ""), fmt(A0, 1) + " nm peak" + (ok.length > 1 ? ", ± " + fmt(A0 * spread / 2, 1) + " nm" : ""), "hi"]);
+      rows.push(["at your " + fmt(v.spPct, 0) + " % setpoint", fmt(A0 * v.spPct / 100, 1) + " nm peak, the cantilever pushed " + fmt(A0 * (1 - v.spPct / 100), 1) + " nm past first touch"]);
+      if (spread > 0.1) rows.push(["warning", '<span class="bad">the down and up slopes differ by ' + fmt(100 * spread, 0) + " %</span>: piezo creep or hysteresis. Sweep slowly, or trust the direction that agrees with your other sweeps."]);
+      const order = nm => { const m = nm.match(/\bR(\d+)\b/i); return m ? +m[1] : -1; };   // highest demodulation order, e.g. "ZI R4"
+      const top = sigs.slice().sort((a, b) => order(b.s.name) - order(a.s.name))[0];
+      if (top) {
+        const fr = sigs.filter(o => o.s.name === top.s.name).map(o => fmt(100 * o.s.aFrac, 0)), lo2 = Math.min(...fr), hi2 = Math.max(...fr);
+        rows.push(["best setpoint for " + top.s.name, (lo2 === hi2 ? lo2 : lo2 + "–" + hi2) + " % of the free amplitude (where it peaks)", "hi"]);
+      }
+    }
+    el.tab.innerHTML = table(rows);
+    if (sigs.length) {
+      el.tab2.style.display = "";
+      el.tab2.innerHTML = gridTable(["signal", "sweep", "peak", "peaks at (% of free amp)", "far from sample (% of peak)", "at first touch (% of peak)", "decay length beyond first touch"],
+        sigs.map(o => [o.s.name, dirName(o.d.dir) || "–", sig(o.s.peak, 4), fmt(100 * o.s.aFrac, 0) + " %", fmt(100 * o.s.far / o.s.peak, 0) + " %", fmt(100 * o.s.atKnee / o.s.peak, 0) + " %",
+          isFinite(o.s.decay) ? fmt(o.s.decay, 1) + " nm (fit to " + fmt(o.s.dEnd, 0) + " nm)" : "–"])) +
+        '<div class="note">Peak: smoothed maximum, in the file\'s units. Far from sample: what remains at the far end of the sweep, mostly far-field background. Decay length: 1/e length of (signal − far level), versus the gap at the bottom of each swing, Z − Z(first touch). A near-field signal decays faster at higher harmonics.</div>';
+    }
+  },
+});
+
+/** the manual version: two points (or a typed slope) and the plateau, read off a graph */
+function tapManual(v, el) {
+  const pts = v.how === "two points";
+  const S = pts ? (v.a2 - v.a1) / (v.z2 - v.z1) : v.slope;                    // V per nm of Z
+  if (!(S > 0)) { el.tab.innerHTML = "The slope must be positive: the point farther from the sample (larger Z) should have the larger amplitude."; el.plot.style.display = "none"; return; }
+  el.plot.style.display = "";
+  const A0 = v.aFree / S, Asp = v.aSp / S, ratio = v.aSp / v.aFree;            // peak amplitudes, nm
+  const zZero = pts ? v.z1 - v.a1 / S : NaN, zKnee = zZero + A0;                // straight line: A = S (Z − zZero)
+  const delta = v.sKnee > v.sFar && v.sFar > 0 ? v.dFar / Math.log(v.sKnee / v.sFar) : NaN;
+  const xs = range(-1.15 * A0, 0.6 * A0, A0 / 200), amp = xs.map(x => x < 0 ? Math.max(A0 + x, 0) : A0);
+  const marks = pts ? [{ x: v.z1 - zKnee, y: v.a1 / S }, { x: v.z2 - zKnee, y: v.a2 / S }] : [];
+  linePlot(el.plot, {
+    w: 520, h: 300, xlim: [xs[0], xs[xs.length - 1]], ylim: [0, 1.15 * A0], title: "Calibrated approach curve",
+    xlabel: "Z from where the tip first touches (nm), − = closer", ylabel: "tapping amplitude, peak (nm)",
+    series: [{ x: xs, y: amp, color: COL.blue, width: 2.2 }].concat(isFinite(delta) ? [{ x: xs.filter(x => x >= 0), y: xs.filter(x => x >= 0).map(x => A0 * Math.exp(-x / delta)), color: COL.orange, width: 1.6, dash: [6, 4] }] : []),
+    lines: [{ pts: [[xs[0], Asp], [xs[xs.length - 1], Asp]], color: COL.gray, width: 1, dash: [4, 4] }],
+    points: marks.concat([{ x: Asp - A0, y: Asp, color: COL.gray, r: 5 }]),
+    texts: [{ x: 0.3 * A0, y: 1.06 * A0, text: "free: " + fmt(A0, 1) + " nm" }, { x: Asp - A0, y: Asp, text: "setpoint " + fmt(100 * ratio, 0) + " %", dx: 6, dy: 12, align: "left", color: "#555" }],
+    legend: isFinite(delta) ? [{ label: "amplitude", color: COL.blue }, { label: "harmonic decay (scaled)", color: COL.orange, dash: [6, 4] }] : null, legendBottom: true,
+  });
+  el.tab.innerHTML = table([
+    ["amplitude calibration", fmt(1000 * S, 2) + " mV per nm = " + fmt(1 / S, 2) + " nm per V"],
+    ["free tapping amplitude", fmt(A0, 1) + " nm peak (" + fmt(2 * A0, 0) + " nm peak to peak)", "hi"],
+    ["operating amplitude", fmt(Asp, 1) + " nm peak, setpoint " + fmt(100 * ratio, 0) + " % of free", "hi"],
+    ["cantilever pushed past first touch by", fmt(A0 - Asp, 1) + " nm"],
+    ["tip first touches at", pts ? "Z = " + fmt(zKnee, 1) + " nm" : "– (use two points)"],
+    ["straight line reaches zero amplitude at", pts ? "Z = " + fmt(zZero, 1) + " nm" : "–"],
+    "head:Harmonic channel (optional)",
+    ["near-field decay length (1/e)", isFinite(delta) ? fmt(delta, 1) + " nm of tip–sample gap (halves every " + fmt(delta * Math.LN2, 1) + " nm)" : "– (needs the far value below the knee value)", "hi"],
+    ["decay length / free amplitude", isFinite(delta) ? fmt(delta / A0, 2) : "–"],
+  ]);
+}
+
+panel({
+  id: "formulas", nav: "Formulas used", group: "Reference",
+  title: "Formulas used",
+  outputs: [{ name: "list", type: "html", plain: true }],
+  render(v, el) {
+    el.list.innerHTML = '<ul class="formulas">' + [
+      "Gaussian through a round hole of diameter D: T = 1 − exp(−D²/2w²). From an iris reading: 2w = D √(2/(−ln(1−T))).",
+      "Flat at angle θ: clear width D cos θ in the tilt direction; footprint d × d/cos θ.",
+      "Spherical mirror at angle θ: f cos θ in the tilt plane, f/cos θ in the other plane (Kogelnik et al., IEEE JQE 8, 373 (1972)).",
+      "Crossed two-mirror telescope cancels astigmatism when f1(sec θ1 − cos θ1) = f2(sec θ2 − cos θ2), i.e. θ2 ≈ θ1√(f1/f2) (Gómez-Vieyra et al., Opt. Express 17, 18906 (2009)).",
+      "Residual astigmatism Δd (mm of spacing): tip peak S = 1/(1 + (zR Δd / 2f2²)²), with zR = πw_out²/λ. Line-focus aspect ratio A = √(1 + (zR Δd/f2²)²), so S = 4/(3 + A²).",
+      "Spacing error δ: output wavefront radius R = f2²/δ. The smallest spot on a screen at distance L needs δ = f2²/L.",
+      "Gaussian beams: 1/q = 1/R − iλ/(πw²); free space q → q + d; mirror or lens 1/q → 1/q − 1/f. Waist at −Re q, waist radius √(λ Im q/π).",
+      "OAP: focal 1/e² radius w0 = λf/(πw), Rayleigh range πw0²/λ, NA ≈ sin(arctan(w/f)), in-plane half-angles 2 arctan((f ± w)/f) ∓ 90°, peak intensity 2P/(πw0²).",
+      "Telescope cross-sections: the horizontal and vertical planes are traced separately with q. SM1 (tilted sideways): f1 cos θ1 horizontally, f1/cos θ1 vertically; SM2 tilted up/down: f2/cos θ2 horizontally, f2 cos θ2 vertically. The tip spot carries both to the OAP (LAYOUT distances) and takes the plane of highest peak, 1/(w_H w_V).",
+      "Simulated OAP scan: rays of the tilted Gaussian beam meet the paraboloid z = (x² + y²)/4p, p = RFL/2. The focal field is E(X) = Σ A exp(ik(L + |X − S|))/|X − S| over the mirror (L = path from a common input plane), the map is |E|² or |E|⁴ relative to an aligned OAP, and the line foci are where the ray bundle's short axis is smallest.",
+      "Instrument scan axes: moving the OAP by d moves the focus by d. With the beam at β below horizontal and the level X travel at θ from the beam (top view), a step X moves the focus X√(sin²θ + cos²θ sin²β) across the beam and X cos θ cos β along it; a vertical step Y moves it Y cos β across and Y sin β along. A round spot of size s shows up on the map as an oval up to s/√λmin long, where λmin is the smaller eigenvalue of [[sin²θ + cos²θ sin²β, cos θ sin β cos β], [cos θ sin β cos β, cos²β]].",
+      "Tapping amplitude: on a hard sample the amplitude falls 1 nm per nm of approach once the tip taps, so the slope S = ΔV/ΔZ of the straight part calibrates the amplitude signal: free amplitude A0 = V_free / S (peak), setpoint ratio V_sp / V_free. Harmonic decay length δ = Δz / ln(s_knee / s_far), measured beyond the knee where the gap at the bottom of each swing equals Z − Z_knee. From a CSV: the straight part between two fractions of the free amplitude is fitted by least squares; each signal's decay length is the 1/e length of (signal − its far level) beyond the knee.",
+      "OPO + DFG: ν_idler = ν_pump − ν_signal and ν_DFG = ν_signal − ν_idler = 2ν_signal − ν_pump (wavenumbers).",
+      "Pulses: energy E = P_avg/f_rep; peak power P_pk = k E/τ with k = 0.881 (sech²) or 0.939 (Gaussian); transform limit Δν τ = 0.315 (sech²) or 0.441 (Gaussian).",
+      "At the focus: peak intensity 2P_pk/(πw0²), fluence 2E/(πw0²), peak field √(2I/(cε₀)).",
+      "Dispersion: GVD = λ³/(2πc²) d²n/dλ²; a transform-limited Gaussian pulse broadens to τ√(1 + (4 ln2 GDD/τ²)²).",
+      "Michelson: signal/DC = 1 + Re[∫S(ν̃) exp(i(2πν̃x + ½ΔGDD (ω−ω₀)²)) dν̃ / ∫S], x = optical path difference. Resolution ≈ 1/x_max; sample at an OPD step ≤ 1/(2ν̃_max); a line of width Γ rings for about 1/(πΓ) of OPD.",
+    ].map(t => "<li>" + t + "</li>").join("") + "</ul>";
+  },
+});
+
+// ---------- start up ---------------------------------------------------------------------
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => e.preventDefault());
+(function start() {
+  const main = document.getElementById("main"), nav = document.getElementById("navlist"), buttons = {};
+  let lastGroup = null;
+  PANELS.forEach(p => {
+    main.appendChild(buildPanel(p));
+    if (p.group !== lastGroup) { const h = document.createElement("div"); h.className = "grp"; h.textContent = p.group; nav.appendChild(h); lastGroup = p.group; }
+    const b = document.createElement("button"); b.textContent = p.nav; b.onclick = () => show(p.id); nav.appendChild(b); buttons[p.id] = b;
+  });
+  window.showPanel = id => show(id);
+  function show(id) {
+    PANELS.forEach(p => { const on = p.id === id; document.getElementById("p-" + p.id).classList.toggle("on", on); buttons[p.id].classList.toggle("on", on); });
+    const p = PANELS.find(q => q.id === id);
+    if (!p._shown) { p._shown = true; p._update(); }
+    if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id);
+  }
+  const fromHash = location.hash.slice(1);
+  show(PANELS.some(p => p.id === fromHash) ? fromHash : PANELS[0].id);
+})();
+</script>
+</body>
+</html>
